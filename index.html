@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#050912">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta property="og:title" content="n7 Pro × GT6 實機互動座艙模擬器">
+<meta property="og:description" content="線上體驗 Luxgen n7 12.3 吋儀表投影、15.6 吋客製中控、1:1 環景浮動座艙、方向盤實體按鍵與 6 款超跑模擬聲浪！">
+<title>n7 Pro × GT6 實機互動座艙模擬器</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ==================== TOP SIMULATOR ACTION BAR ==================== -->
+<header class="sim-header">
+  <div class="sim-brand">
+    <div class="sim-logo"><img src="assets/ic_launcher_foreground.jpg" alt="n7 Pro"></div>
+    <div>
+      <h1>n7 Pro <span>×</span> GT6 實機互動座艙模擬器</h1>
+      <p>12.3" 儀表投影 · 15.6" 直立客製中控 · 1:1 環景浮動座艙 · 方向盤實體按鍵與 6 款超跑聲浪</p>
+    </div>
+  </div>
+  <div class="demo-bar">
+    <button class="demo-btn" id="btnWelcome">✨ 雙螢幕迎賓</button>
+    <button class="demo-btn" id="btnSurroundTop">◎ 開啟 1:1 環景座艙</button>
+    <button class="demo-btn danger" id="btnAegisDemo">🚨 模擬神盾測速</button>
+    <button class="demo-btn mint" id="btnChargeDemo">⚡ 模擬充電中</button>
+    <button class="demo-btn" id="btnDoorDemo">🚪 開關車門</button>
+    <button class="demo-btn" id="btnSentryTop">👁 哨兵：關</button>
+    <button class="demo-btn" id="btnAvasQuick">📢 車外廣播</button>
+  </div>
+</header>
+
+<!-- ==================== MAIN COCKPIT STAGE ==================== -->
+<main class="cockpit-layout">
+
+  <!-- LEFT COLUMN: 12.3" INSTRUMENT CLUSTER + STEERING WHEEL + PEDALS/SHIFTER -->
+  <section class="driver-col">
+    <div>
+      <div class="bezel-label">
+        <span><strong>12.3" 數位儀表投影</strong>（1920×720 即時渲染 · 支援 3 駕駛＋滿版 3D＋4 哨兵）</span>
+        <div class="cluster-tabs" id="clusterModeTabs">
+          <button class="c-tab on" data-cmode="fullmap">① 全螢幕地圖</button>
+          <button class="c-tab" data-cmode="map_around">①-B 地圖＋周圍</button>
+          <button class="c-tab" data-cmode="split">② 置中雙欄</button>
+          <button class="c-tab" data-cmode="racing">③ 賽車雙指針</button>
+          <button class="c-tab" data-cmode="around_full">滿版 3D 周圍</button>
+        </div>
+      </div>
+
+      <div class="cluster-bezel">
+        <canvas id="clusterCanvas" width="1280" height="480"></canvas>
+        <div class="welcome-overlay" id="clusterWelcome">
+          <div class="welcome-beam"></div>
+          <div class="welcome-text" id="welcomeTitle">LUXGEN n7 PRO</div>
+          <div class="welcome-sub" id="welcomeSub">B5 中軸雙翼展開 · T8 劇院立體聲</div>
+        </div>
+        <div class="ready-flash" id="clusterReadyFlash"></div>
+      </div>
+
+      <!-- Mobile-only Quick Switcher Bar (sticky right beneath 12.3" cluster on phones!) -->
+      <div class="mobile-nav" id="mobileNav">
+        <div class="m-tabs">
+          <button class="m-tab on" data-mview="center">🖥️ 中控</button>
+          <button class="m-tab" data-mview="drive">🛞 方向盤</button>
+          <button class="m-tab" data-mview="all">📋 全部</button>
+        </div>
+        <div class="m-quick-gears" id="mobileGearRow">
+          <button class="mg-btn on" data-mgear="P">P</button>
+          <button class="mg-btn" data-mgear="R">R</button>
+          <button class="mg-btn" data-mgear="N">N</button>
+          <button class="mg-btn" data-mgear="D">D</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STEERING WHEEL & DRIVING CONTROLS DECK -->
+    <div class="driver-deck">
+      <!-- Interactive Sculpted Luxgen n7 Steering Wheel -->
+      <div class="wheel-stage">
+        <div class="wheel-header">
+          <span><strong>互動方向盤</strong>（點擊實體鍵 · 拖曳轉向連動 3D 彎道與環景軌跡）</span>
+          <span class="angle-badge" id="angleBadge">0°</span>
+        </div>
+
+        <div class="wheel-wrap">
+          <div class="wheel-rotator" id="wheelRotator">
+            <div class="wheel-rim"></div>
+            <div class="wheel-spoke-l"></div>
+            <div class="wheel-spoke-r"></div>
+            <div class="wheel-spoke-b"></div>
+            <div class="wheel-hub">
+              <div class="emblem">LUXGEN</div>
+              <div class="sub-emblem">n7 PRO</div>
+            </div>
+          </div>
+
+          <!-- Left Steering Wheel Pod -->
+          <div class="sw-pod left">
+            <button class="sw-btn" id="swPrev" title="短按上一首（串流切歌），長按保留原廠">◄<small>上一首</small></button>
+            <button class="sw-btn" id="swNext" title="短按下一首（串流切歌），長按保留原廠">►<small>下一首</small></button>
+            <button class="sw-btn" id="swVolUp">▲<small>音量+</small></button>
+            <button class="sw-btn" id="swVolDn">▼<small>音量−</small></button>
+            <button class="sw-btn on" id="swAcc">ACC<small>跟車/定速</small></button>
+            <button class="sw-btn on" id="swLka">車道<small>置中</small></button>
+          </div>
+
+          <!-- Right Steering Wheel Pod -->
+          <div class="sw-pod right">
+            <button class="sw-btn accent span2" id="swTrip" title="單擊切儀表 / 雙擊開關環景 / 長按開長條後鏡">TRIP<small>單切儀表·雙環景·長後鏡</small></button>
+            <button class="sw-btn star span2" id="swStar" title="單擊切中控原廠 / 雙擊哨兵 / 長按聲浪">★ 星星鍵<small>單原廠·雙哨兵·長聲浪</small></button>
+            <button class="sw-btn span2" id="swVoice">🎙 語音鍵<small>小納（可停用減負）</small></button>
+          </div>
+        </div>
+
+        <div class="steer-slider-row">
+          <span>左打 -450°</span>
+          <input type="range" id="steerSlider" min="-450" max="450" value="0">
+          <span>+450° 右打</span>
+          <button class="mini-reset" id="btnSteerReset">回正</button>
+        </div>
+      </div>
+
+      <!-- Gear Shifter, Turn Signal Stalk & Pedals -->
+      <div class="controls-card">
+        <div>
+          <div class="ctrl-section-title">排檔桿（打 R 檔開 1:1 倒車環景 · R→D 自動前鏡續顯 5 秒）</div>
+          <div class="gear-row" id="gearRow">
+            <button class="gear-btn on" data-gear="P">P</button>
+            <button class="gear-btn" data-gear="R">R</button>
+            <button class="gear-btn" data-gear="N">N</button>
+            <button class="gear-btn" data-gear="D">D</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="ctrl-section-title">方向燈撥桿（打燈即時彈出儀表盲點側鏡頭 BVM）</div>
+          <div class="turn-row" id="turnRow">
+            <button class="turn-btn" data-turn="L">◄ 左方向燈</button>
+            <button class="turn-btn on" data-turn="0">關</button>
+            <button class="turn-btn" data-turn="R">右方向燈 ►</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="ctrl-section-title">電門與煞車（P 檔踩煞車觸發 READY 特效 · 開聲浪踩電門聽超跑）</div>
+          <div class="pedal-row">
+            <button class="pedal-btn brake" id="btnBrake">🛑 踩煞車<small>P檔 READY / 行車減速</small></button>
+            <button class="pedal-btn accel" id="btnAccel">⚡ 按住加速<small>D/R 檔提速 · 聯動轉速聲浪</small></button>
+          </div>
+          <div class="speed-bar-row" style="margin-top:7px;">
+            <span>車速</span>
+            <input type="range" id="speedSlider" min="0" max="160" value="0">
+            <strong id="speedLabel">0 km/h</strong>
+          </div>
+        </div>
+
+        <div class="hint-box" id="actionHint">
+          <strong>試試看：</strong>① 點 <strong>R 檔</strong> 體驗 1:1 環景座艙與方向盤動態導引線，再切 <strong>D 檔</strong> 看 5 秒前鏡續顯；② 點中控 <strong>⚙ n7 Pro</strong> 開啟 6 款超跑聲浪或停用「小納」看 CPU/RAM 即時下降！
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT COLUMN: 15.6" PORTRAIT CENTER CONSOLE (9:16 EXACT PROPORTION) -->
+  <section class="center-col">
+    <div class="bezel-label">
+      <span><strong>15.6" 直立客製中控</strong>（1080×1920）</span>
+      <span style="font-size:10.5px; color:#7dd3fc;">所有按鈕皆可點擊操作</span>
+    </div>
+
+    <div class="tablet-bezel">
+      <div class="center-screen" id="centerScreen">
+        <!-- Unified CenterTopBar -->
+        <div class="c-topbar">
+          <div class="tb-left">
+            <button class="tb-btn" id="btnAppDrawer">⊞ 應用</button>
+            <button class="tb-btn" id="btnN7Panel" style="color:#7dd3fc;">⚙ n7 Pro</button>
+            <span class="tb-chip" id="tbTbox" title="T-Box 狀態正常">T-Box ●</span>
+            <span class="tb-chip wifi" id="tbWifi" title="點擊查看車機 Wi-Fi">Wi-Fi ●</span>
+          </div>
+          <div class="tb-right">
+            <div class="switcher-pill" id="themeSwitcher">
+              <button class="sw-mode on" data-theme="A">A</button>
+              <button class="sw-mode" data-theme="B">B</button>
+              <button class="sw-mode" data-theme="C">C</button>
+              <button class="sw-mode" data-theme="D">D</button>
+              <button class="sw-mode" data-theme="OEM">原廠</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dynamic Theme Viewport -->
+        <div class="c-viewport" id="centerViewport">
+          <!-- Rendered dynamically by sim.js -->
+        </div>
+
+        <!-- Floating Quick Ball -->
+        <button class="float-ball" id="floatBall" title="n7 Pro 懸浮快捷球：點開主控面板（切回原廠也不反鎖）">n7</button>
+
+        <!-- Floating Multi-Window App Container -->
+        <div class="float-app" id="floatApp">
+          <div class="fa-bar">
+            <span id="floatAppTitle">Maps Car 視窗</span>
+            <div style="display:flex; gap:5px;">
+              <button class="ov-close" style="background:#1e3a5f; padding:2px 7px;" id="floatAppCycle">切換視窗</button>
+              <button class="ov-close" style="padding:2px 7px;" id="floatAppClose">✕</button>
+            </div>
+          </div>
+          <div id="floatAppBody" style="flex:1; padding:12px; display:flex; flex-direction:column; justify-content:space-between; background:#091323;"></div>
+        </div>
+
+        <!-- 1:1 Surround Floating Cockpit Overlay (v0.28.58!) -->
+        <div class="surround-ov" id="surroundOverlay">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span style="font-size:11px; font-weight:800; color:#7dd3fc;">◎ 1:1 環景浮動座艙 <span id="surrModeTag" style="color:#6ee7b7; font-size:9.5px;">· 前鏡頭</span></span>
+            <button class="ov-close" style="padding:2.5px 9px; font-size:9.5px;" id="btnCloseSurround">✕ 關閉</button>
+          </div>
+          <div class="surr-top-cam">
+            <canvas id="surrTopCanvas" width="356" height="240" style="width:100%; height:100%; display:block;"></canvas>
+          </div>
+          <div class="surr-bottom-row">
+            <div class="surr-bird-box">
+              <canvas id="surrBirdCanvas" width="204" height="270" style="width:100%; height:100%; display:block;"></canvas>
+            </div>
+            <div class="surr-ctrl-box">
+              <div style="text-align:center; background:#122036; border-radius:7px; padding:5px 4px;">
+                <div style="font-size:13px; font-weight:900; color:#38bdf8;" id="surrTelemetry">P 檔 · 0 km/h</div>
+                <div style="font-size:9.5px; color:#cbd5e1; margin-top:2px;" id="surrAngleTxt">方向盤 0°</div>
+                <div style="font-size:9px; color:#fbbf24; font-weight:800; margin-top:2px; min-height:13px;" id="surrCountdown"></div>
+              </div>
+              <div class="surr-cam-grid">
+                <button class="surr-cam-btn on" data-scam="front">前鏡頭</button>
+                <button class="surr-cam-btn rev" data-scam="rear">後鏡頭</button>
+                <button class="surr-cam-btn" data-scam="left">左側視</button>
+                <button class="surr-cam-btn" data-scam="right">右側視</button>
+              </div>
+              <button class="surr-cam-btn on" id="btnSurrGuides" style="background:#0f2c25; border-color:#34d399; color:#6ee7b7;">動態導引線：開</button>
+              <button class="surr-cam-btn" id="btnSurrExtend">D 檔續顯 +5秒</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- App Drawer Overlay -->
+        <div class="c-overlay" id="appDrawerOverlay">
+          <div class="ov-head">
+            <h3>⊞ 應用程式列表（視窗多開）</h3>
+            <button class="ov-close" id="btnCloseDrawer">✕ 關閉</button>
+          </div>
+          <p style="font-size:9.5px; color:#94a3b8; margin-bottom:10px;">點擊即以可調整浮動視窗開啟（最多同時保留 3 個視窗一鍵切換）</p>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px;" id="drawerGrid"></div>
+        </div>
+
+        <!-- n7 Pro 6-Category Control Panel Overlay -->
+        <div class="c-overlay" id="n7PanelOverlay">
+          <div class="ov-head">
+            <div>
+              <h3>⚙ n7 Pro 主控面板（六大分類）</h3>
+              <div style="font-size:9px; color:#6ee7b7; margin-top:2px;">● GT6 正常 · ● T-Box 正常 · ● USB 雙側鏡頭正常</div>
+            </div>
+            <button class="ov-close" id="btnClosePanel">✕ 關閉</button>
+          </div>
+          <div class="cat-tabs" id="panelCatTabs">
+            <button class="cat-pill on" data-cat="cam">1. 鏡頭</button>
+            <button class="cat-pill" data-cat="screen">2. 儀表與中控</button>
+            <button class="cat-pill" data-cat="audio">3. 聲音</button>
+            <button class="cat-pill" data-cat="sentry">4. 神盾與哨兵</button>
+            <button class="cat-pill" data-cat="keys">5. 按鍵與語音</button>
+            <button class="cat-pill" data-cat="maint">6. 車況與維護</button>
+          </div>
+          <div class="panel-list" id="panelList"></div>
+        </div>
+
+        <!-- Center Screen Welcome & READY Effects -->
+        <div class="welcome-overlay" id="centerWelcome" style="inset:0; border-radius:15px;">
+          <div class="welcome-beam"></div>
+          <div class="welcome-text" style="font-size:18px;">LUXGEN n7 PRO</div>
+          <div class="welcome-sub">雙螢幕同步迎賓特效</div>
+        </div>
+        <div class="ready-flash" id="centerReadyFlash"></div>
+
+        <!-- Bottom System CPU/RAM Strip -->
+        <div class="c-sysstrip">
+          <span id="sysCpuRam">CPU <strong>18%</strong> · RAM <strong>3.6 / 6.0 GB</strong> 可用</span>
+          <span id="sysSavedTag" style="color:#7dd3fc;">減負：小納/投影/LockSound 關</span>
+        </div>
+
+        <!-- Self-Built 9-Slot Bottom HVAC Bar -->
+        <div class="c-bottombar" id="bottomBar">
+          <button class="bb-slot" data-bb="car" title="開啟 n7 Pro 面板">🚗</button>
+          <button class="bb-slot" data-bb="music" title="開啟 Apple Music 視窗">♪</button>
+          <button class="bb-slot on" data-bb="ac" id="bbAc">A/C</button>
+          <button class="bb-slot temp" data-bb="tl" id="bbTl">22.0°</button>
+          <button class="bb-slot on" data-bb="fan" id="bbFan">🌀3</button>
+          <button class="bb-slot temp" data-bb="tr" id="bbTr">22.5°</button>
+          <button class="bb-slot" data-bb="df" id="bbDf">前除</button>
+          <button class="bb-slot" data-bb="dr" id="bbDr">後除</button>
+          <button class="bb-slot" data-bb="vol" id="bbVol">🔊18</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="sim-toast" id="simToast"></div>
+
+<script src="audio.js"></script>
+<script src="sim.js"></script>
+</body>
+</html>

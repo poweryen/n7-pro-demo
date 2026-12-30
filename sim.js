@@ -1,0 +1,1905 @@
+(() => {
+  'use strict';
+
+  // ==================== SHARED LIVE VEHICLE & SYSTEM STATE ====================
+  const S = {
+    gear: 'P',          // P, R, N, D
+    speed: 0,           // 0..160 km/h
+    throttle: 0,        // 0..1
+    braking: false,
+    ready: false,
+    steerDeg: 0,        // -450..450 deg
+    turn: '0',          // '0', 'L', 'R'
+    blinkOn: true,
+    soc: 82,
+    odo: 42034,
+    tripA: 42.6,
+    kmPerPct: 3.0,
+    charging: false,
+    doorOpen: false,
+    doorLocked: true,
+    lightMode: 3,       // 0=關, 1=小燈, 2=近燈, 3=自動
+    driveMode: 1,       // 0=ECO, 1=Normal, 2=Sport
+    accMode: 1,         // 0=關, 1=ACC, 2=CC, 3=LIM
+    lkaOn: true,
+
+    // Cluster settings
+    clusterMode: 'fullmap', // fullmap, map_around, split, racing, around_full
+    sentryOn: false,
+    sentryStyle: 'A',       // A, B, C, D
+    carStyle: 2,            // 2=俯視5座, 3=立體車尾
+    stripRearOn: false,
+    stripAheadOn: false,
+    aegisAlert: false,
+    aegisDist: 240,
+
+    // Center Console settings
+    centerTheme: 'A',       // A, B, C, D, OEM
+    styleBTab: 2,           // 0=胎壓, 1=能耗, 2=系統
+    surroundOpen: false,
+    surroundCam: 'front',   // front, rear, left, right
+    surroundGuides: true,
+    surroundCountdown: 0,
+    surroundTimer: null,
+
+    // HVAC & Media
+    tempL: 22.0,
+    tempR: 22.5,
+    fan: 3,
+    ac: true,
+    auto: true,
+    recirc: true,
+    sync: false,
+    defFront: false,
+    defRear: false,
+    volume: 18,
+    playing: true,
+    trackIdx: 0,
+    trackProg: 0.54,
+
+    // Audio & Optimization
+    engineCabin: false,
+    engineAvas: false,
+    supercarIdx: 0,
+    lockSoundOn: true,
+    lockNightMode: false,
+    xiaonaDisabled: true,      // -20% CPU, +600MB RAM
+    projDisabled: true,        // -10% CPU
+    lockSoundAppOff: true,     // -2% CPU, +18MB RAM, delay 0.17s
+    extraRamFreed: 0,
+
+    // UI state
+    activePanelCat: 'cam',
+    openWindows: [],
+    activeWindowIdx: -1,
+    welcomeAnimIdx: 0,
+    t: 0,
+    roadOffset: 0,
+  };
+
+  const LIGHT_NAMES = ['頭燈關', '小燈', '近燈', '頭燈自動'];
+  const DRIVE_NAMES = ['ECO', 'Normal', 'Sport'];
+  const DRIVE_COLORS = ['#10b981', '#38bdf8', '#ef4444'];
+  const ACC_NAMES = ['定速關', 'ACC 100', 'CC 100', 'LIM 100'];
+  const WELCOME_ANIMS = [
+    { id: 'B5', name: 'B5 中軸雙翼展開', sound: 'T8' },
+    { id: 'C1', name: 'C1 星艦能量匯聚', sound: 'T8+' },
+    { id: 'C2', name: 'C2 全景天幕拉開', sound: 'T8-Air' },
+    { id: 'C5', name: 'C5 座艙心跳甦醒', sound: 'S2' },
+  ];
+  const TRACKS = [
+    { title: '稻香', artist: '周杰倫 · 魔杰座', app: 'Apple Music', dur: '3:43' },
+    { title: 'Blinding Lights', artist: 'The Weeknd · After Hours', app: 'Spotify', dur: '3:20' },
+    { title: '說好不哭', artist: '周杰倫 & 五月天阿信', app: 'Apple Music', dur: '3:42' },
+    { title: '夜に駆ける', artist: 'YOASOBI · THE BOOK', app: 'YouTube Music', dur: '4:21' },
+  ];
+  const APPS = [
+    { id: 'maps', icon: '🗺', label: 'Maps Car', color: '#38bdf8', desc: '獨立互動式 Google Maps 車載導航，與 12.3" 儀表地圖互不衝突。' },
+    { id: 'naviking', icon: '🧭', label: '導航王 TM', color: '#34d399', desc: '視窗模式開啟導航王，自動記憶尺寸與螢幕位置。' },
+    { id: 'music', icon: '🎵', label: 'Apple Music', color: '#fb7185', desc: '支援方向盤左右鍵直接短按切歌，長按保留原廠功能。' },
+    { id: 'yt', icon: '▶', label: 'YouTube', color: '#ef4444', desc: '免 Root 浮動視窗播放，並與自製底列及頂列無縫並存。' },
+    { id: 'netflix', icon: 'N', label: 'Netflix', color: '#dc2626', desc: '可調浮動劇院視窗（離開 10 分鐘自動關閉節省資源）。' },
+    { id: 'aegis', icon: '🛡', label: '神盾測速', color: '#fbbf24', desc: '入 D 檔自動背景啟動並隱藏小圈圈，測速資訊直達 12.3" 儀表。' },
+  ];
+
+  // ==================== PRELOAD REAL CAR & CAMERA ASSETS ====================
+  const IMG = {};
+  const assetFiles = {
+    carTop: 'assets/cluster_n7_car_top_cutout.png',
+    carRear: 'assets/cluster_n7_car_rear_cutout.png',
+    around3d: 'assets/around_real_3d.png',
+    simRear: 'assets/sim_rear.jpg',
+    simNarrow: 'assets/sim_narrow.jpg',
+    simBvm: 'assets/sim_bvm.jpg',
+  };
+  Object.entries(assetFiles).forEach(([k, src]) => {
+    const im = new Image();
+    im.src = src;
+    IMG[k] = im;
+  });
+
+  // ==================== TOAST HELPER ====================
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById('simToast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  }
+
+  // ==================== LIVE CPU / RAM CALCULATION ====================
+  function computeCpuRam() {
+    let cpu = 50;
+    let ramFree = 2.98; // GB out of 6.0 GB
+    if (S.xiaonaDisabled) { cpu -= 20; ramFree += 0.60; }
+    if (S.projDisabled) { cpu -= 10; }
+    if (S.lockSoundAppOff) { cpu -= 2; ramFree += 0.02; }
+    if (S.surroundOpen) cpu += 6;
+    if (S.clusterMode === 'around_full') cpu += 3;
+    ramFree = Math.min(4.6, ramFree + S.extraRamFreed);
+    return { cpu: Math.max(12, Math.round(cpu)), ramFree: ramFree.toFixed(2) };
+  }
+
+  function updateSystemStrip() {
+    const { cpu, ramFree } = computeCpuRam();
+    document.getElementById('sysCpuRam').innerHTML =
+      `CPU <strong>${cpu}%</strong> · RAM <strong>${ramFree} / 6.0 GB</strong> 可用`;
+    const offList = [];
+    if (S.xiaonaDisabled) offList.push('小納');
+    if (S.projDisabled) offList.push('投影');
+    if (S.lockSoundAppOff) offList.push('LockSound');
+    document.getElementById('sysSavedTag').textContent =
+      offList.length ? `已減負：${offList.join('/')}` : '未啟用減負（建議停用小納）';
+  }
+
+  function updateBottomBar() {
+    document.getElementById('bbAc').classList.toggle('on', S.ac);
+    document.getElementById('bbTl').textContent = `${S.tempL.toFixed(1)}°`;
+    document.getElementById('bbTr').textContent = `${S.tempR.toFixed(1)}°`;
+    document.getElementById('bbFan').textContent = `🌀${S.fan}`;
+    document.getElementById('bbFan').classList.toggle('on', S.fan > 0);
+    document.getElementById('bbDf').classList.toggle('on', S.defFront);
+    document.getElementById('bbDr').classList.toggle('on', S.defRear);
+    document.getElementById('bbVol').textContent = `🔊${S.volume}`;
+  }
+
+  // ==================== GEAR, SURROUND 1:1 COCKPIT & R->D 5S LOGIC ====================
+  function setGear(nextGear) {
+    const prev = S.gear;
+    if (prev === nextGear) return;
+    S.gear = nextGear;
+    document.querySelectorAll('#gearRow .gear-btn').forEach(b => {
+      b.classList.toggle('on', b.dataset.gear === nextGear);
+    });
+    document.querySelectorAll('#mobileGearRow .mg-btn').forEach(b => {
+      b.classList.toggle('on', b.dataset.mgear === nextGear);
+    });
+    if (nextGear === 'R' && window.innerWidth <= 1080 && document.body.classList.contains('mview-drive')) {
+      setMobileView('center');
+    }
+
+    if (nextGear === 'P') {
+      S.speed = 0;
+      document.getElementById('speedSlider').value = 0;
+      document.getElementById('speedLabel').textContent = '0 km/h';
+      closeSurround(true);
+      if (S.sentryOn) toast('進入 P 檔：儀表自動點亮哨兵戒備畫面（樣式 ' + S.sentryStyle + '）');
+    } else if (nextGear === 'R') {
+      S.speed = Math.min(S.speed, 18);
+      openSurround('rear', 0);
+      toast('打入 R 檔：中控自動開啟 1:1 環景浮動座艙（後鏡頭＋6×9m 純平直鳥瞰）');
+    } else if (nextGear === 'D') {
+      if (!S.ready) {
+        S.ready = true;
+      }
+      if (prev === 'R' && S.surroundOpen) {
+        openSurround('front', 5);
+        toast('R → D 檔續顯保留：自動切換前鏡頭＋前向動態導引線（倒數 5 秒）');
+      } else {
+        toast('入 D 檔：神盾測速已於背景自動啟動（隱藏小圈圈）');
+      }
+    } else if (nextGear === 'N') {
+      if (prev === 'R' && S.surroundOpen) {
+        toast('排入 N 檔：保留環景畫面待命');
+      }
+    }
+    renderCenterTheme();
+  }
+
+  function openSurround(cam = 'front', countdownSec = 0) {
+    S.surroundOpen = true;
+    S.surroundCam = cam;
+    clearInterval(S.surroundTimer);
+    S.surroundCountdown = countdownSec;
+    document.getElementById('surroundOverlay').classList.add('show');
+    document.getElementById('btnSurroundTop').classList.add('active');
+    syncSurroundButtons();
+
+    if (countdownSec > 0) {
+      updateSurroundCountdown();
+      S.surroundTimer = setInterval(() => {
+        S.surroundCountdown -= 1;
+        if (S.surroundCountdown <= 0) {
+          closeSurround(true);
+          toast('D 檔前鏡續顯結束，自動收起環景座艙');
+        } else {
+          updateSurroundCountdown();
+        }
+      }, 1000);
+    } else {
+      document.getElementById('surrCountdown').textContent = '';
+    }
+  }
+
+  function closeSurround(silent = false) {
+    S.surroundOpen = false;
+    S.surroundCountdown = 0;
+    clearInterval(S.surroundTimer);
+    document.getElementById('surroundOverlay').classList.remove('show');
+    document.getElementById('btnSurroundTop').classList.remove('active');
+    if (!silent) toast('已關閉 1:1 環景浮動座艙');
+  }
+
+  function updateSurroundCountdown() {
+    const el = document.getElementById('surrCountdown');
+    el.textContent = S.surroundCountdown > 0 ? `D 檔前鏡續顯 ${S.surroundCountdown}s` : '';
+  }
+
+  function syncSurroundButtons() {
+    const names = { front: '前鏡頭', rear: '後鏡頭（鏡像）', left: '左側視', right: '右側視' };
+    document.getElementById('surrModeTag').textContent = `· ${names[S.surroundCam]}`;
+    document.querySelectorAll('.surr-cam-btn[data-scam]').forEach(b => {
+      b.classList.toggle('on', b.dataset.scam === S.surroundCam);
+    });
+    const gBtn = document.getElementById('btnSurrGuides');
+    gBtn.textContent = `動態導引線：${S.surroundGuides ? '開' : '關'}`;
+    gBtn.classList.toggle('on', S.surroundGuides);
+  }
+
+  // ==================== 1:1 SURROUND COCKPIT LIVE CANVASES (v0.28.58!) ====================
+  function drawSurroundCanvases() {
+    if (!S.surroundOpen) return;
+
+    document.getElementById('surrTelemetry').textContent = `${S.gear} 檔 · ${Math.round(S.speed)} km/h`;
+    document.getElementById('surrAngleTxt').textContent = `方向盤 ${S.steerDeg > 0 ? '+' : ''}${S.steerDeg}°`;
+
+    // 1. Upper 1:1 Camera View with Perspective Ackermann Dynamic Trajectory
+    const tc = document.getElementById('surrTopCanvas');
+    const tctx = tc.getContext('2d');
+    const W = tc.width, H = tc.height;
+    tctx.clearRect(0, 0, W, H);
+    tctx.fillStyle = '#0e1726';
+    tctx.fillRect(0, 0, W, H);
+
+    // Draw realistic camera background
+    const camImg = S.surroundCam === 'rear' ? IMG.simRear :
+                   S.surroundCam === 'front' ? IMG.simRear :
+                   (S.surroundCam === 'left' || S.surroundCam === 'right') ? IMG.simBvm : IMG.simRear;
+    if (camImg && camImg.complete && camImg.naturalWidth > 0) {
+      tctx.save();
+      if (S.surroundCam === 'right') {
+        tctx.translate(W, 0);
+        tctx.scale(-1, 1);
+      }
+      tctx.drawImage(camImg, 0, 0, W, H);
+      tctx.restore();
+      tctx.fillStyle = 'rgba(5,11,22,0.22)';
+      tctx.fillRect(0, 0, W, H);
+    }
+
+    // Perspective 0.5m / 1m / 2m static lines + Cyan steering-reactive Ackermann curve (front/rear)
+    if (S.surroundGuides && (S.surroundCam === 'front' || S.surroundCam === 'rear')) {
+      const bend = (S.steerDeg / 450) * 110 * (S.surroundCam === 'rear' ? -1 : 1);
+      const levels = [
+        { y: H * 0.48, w: 68, col: '#4ade80', lbl: '2m' },
+        { y: H * 0.66, w: 100, col: '#facc15', lbl: '1m' },
+        { y: H * 0.85, w: 132, col: '#ef4444', lbl: '0.5m' },
+      ];
+      tctx.lineWidth = 2.2;
+      levels.forEach(lv => {
+        tctx.strokeStyle = lv.col;
+        tctx.beginPath();
+        tctx.moveTo(W / 2 - lv.w, lv.y);
+        tctx.lineTo(W / 2 + lv.w, lv.y);
+        tctx.stroke();
+        tctx.fillStyle = lv.col;
+        tctx.font = 'bold 10px sans-serif';
+        tctx.fillText(lv.lbl, W / 2 + lv.w + 5, lv.y + 3);
+      });
+
+      // Cyan Ackermann curved wheel paths + cross rungs
+      tctx.strokeStyle = '#38bdf8';
+      tctx.lineWidth = 3.2;
+      [-1, 1].forEach(side => {
+        const bx = W / 2 + side * 124;
+        const tx = W / 2 + side * 56 + bend;
+        const cx = W / 2 + side * 95 + bend * 0.35;
+        tctx.beginPath();
+        tctx.moveTo(bx, H - 4);
+        tctx.quadraticCurveTo(cx, H * 0.66, tx, H * 0.44);
+        tctx.stroke();
+      });
+      // Steering cross-rungs along curve
+      tctx.lineWidth = 1.6;
+      [0.35, 0.72].forEach(u => {
+        const y = (H - 4) * (1 - u) + (H * 0.44) * u;
+        const xShift = bend * u * u;
+        const halfW = 124 * (1 - u) + 56 * u;
+        tctx.beginPath();
+        tctx.moveTo(W / 2 - halfW + xShift, y);
+        tctx.lineTo(W / 2 + halfW + xShift, y);
+        tctx.stroke();
+      });
+    }
+
+    // Corner camera badge
+    const badgeLabel = S.surroundCam === 'front' ? '前鏡頭 · 透視動態導引' :
+                       S.surroundCam === 'rear' ? '後鏡頭（鏡像）· 透視導引' :
+                       S.surroundCam === 'left' ? '左側獨立視角（v4 零混幀）' : '右側獨立視角（v4 零混幀）';
+    tctx.fillStyle = 'rgba(5,11,22,0.82)';
+    roundRectPath(tctx, 8, 8, 178, 22, 6);
+    tctx.fill();
+    tctx.fillStyle = '#7dd3fc';
+    tctx.font = 'bold 11px sans-serif';
+    tctx.fillText(badgeLabel, 15, 22.5);
+
+    // 2. Lower-Left 536x800 Pure-Flat 6x9m 1:1 Bird's-Eye Canvas
+    const bc = document.getElementById('surrBirdCanvas');
+    const bctx = bc.getContext('2d');
+    const BW = bc.width, BH = bc.height;
+    bctx.fillStyle = '#141c28';
+    bctx.fillRect(0, 0, BW, BH);
+
+    // Pure-flat parking bay white lines (6.03m x 9.00m scale: 1m ≈ 30px)
+    bctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
+    bctx.lineWidth = 2;
+    const laneOffset = (S.roadOffset * 1.4) % 40;
+    bctx.beginPath();
+    bctx.moveTo(32, 0); bctx.lineTo(32, BH);
+    bctx.moveTo(BW - 32, 0); bctx.lineTo(BW - 32, BH);
+    bctx.stroke();
+    // Double yellow line on outer left
+    bctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    bctx.lineWidth = 1.6;
+    bctx.beginPath();
+    bctx.moveTo(10, 0); bctx.lineTo(10, BH);
+    bctx.moveTo(15, 0); bctx.lineTo(15, BH);
+    bctx.stroke();
+    // Subtle asphalt movement ticks
+    bctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    for (let y = laneOffset; y < BH; y += 40) {
+      bctx.beginPath(); bctx.moveTo(BW / 2, y); bctx.lineTo(BW / 2, y + 14); bctx.stroke();
+    }
+
+    // 1:1 Car dimensions (4.695 x 1.895 m inside 6.03 x 9.00 m -> ~64px x 141px)
+    const carW = 64, carH = 140;
+    const carX = (BW - carW) / 2, carY = (BH - carH) / 2;
+
+    // 0.5m / 1m / 2m symmetric front & rear clearance guides + Cyan Ackermann trajectory
+    if (S.surroundGuides) {
+      const isRear = S.surroundCam === 'rear' || S.gear === 'R';
+      const dir = isRear ? 1 : -1;
+      const baseY = isRear ? carY + carH : carY;
+      const bend = (S.steerDeg / 450) * 52;
+      const dists = [
+        { px: 15, col: '#ef4444' },
+        { px: 30, col: '#facc15' },
+        { px: 58, col: '#4ade80' },
+      ];
+      bctx.lineWidth = 1.6;
+      dists.forEach(d => {
+        const y = baseY + dir * d.px;
+        bctx.strokeStyle = d.col;
+        bctx.beginPath();
+        bctx.moveTo(carX - 2, y);
+        bctx.lineTo(carX + carW + 2, y);
+        bctx.stroke();
+      });
+
+      bctx.strokeStyle = '#38bdf8';
+      bctx.lineWidth = 2.6;
+      [-1, 1].forEach(side => {
+        const sx = BW / 2 + side * (carW / 2 - 4);
+        bctx.beginPath();
+        bctx.moveTo(sx, baseY);
+        bctx.quadraticCurveTo(sx + bend * 0.35, baseY + dir * 32, sx + bend, baseY + dir * 62);
+        bctx.stroke();
+      });
+    }
+
+    // Soft fitted underbody shadow (0.35m rounded cutout style) + Real 1:1 n7 Top Cutout
+    bctx.fillStyle = 'rgba(0,0,0,0.58)';
+    roundRectPath(bctx, carX - 3, carY - 3, carW + 6, carH + 6, 16);
+    bctx.fill();
+    if (IMG.carTop && IMG.carTop.complete) {
+      bctx.drawImage(IMG.carTop, carX, carY, carW, carH);
+    }
+
+    // Bird's-eye badge ("鳥瞰 · 6×9m 1:1")
+    bctx.fillStyle = 'rgba(5,11,22,0.86)';
+    roundRectPath(bctx, 6, 6, 102, 19, 5);
+    bctx.fill();
+    bctx.fillStyle = '#6ee7b7';
+    bctx.font = 'bold 10px sans-serif';
+    bctx.fillText('鳥瞰 · 6×9m 1:1', 12, 19);
+  }
+
+  // ==================== 12.3" DIGITAL INSTRUMENT CLUSTER (60 FPS CANVAS) ====================
+  const cCanvas = document.getElementById('clusterCanvas');
+  const ctx = cCanvas.getContext('2d');
+
+  function roundRectPath(c, x, y, w, h, r) {
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r);
+    c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r);
+    c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+
+  function drawAnimatedMap(c, x, y, w, h) {
+    c.save();
+    c.beginPath(); c.rect(x, y, w, h); c.clip();
+    c.fillStyle = '#0d1b2c';
+    c.fillRect(x, y, w, h);
+
+    const off = (S.roadOffset * 2.2) % 90;
+    // Parks
+    c.fillStyle = 'rgba(15,41,42,0.65)';
+    c.fillRect(x + w * 0.25, y + 20 + off * 0.4, 140, 80);
+    c.fillRect(x + w * 0.65, y + 180 + off * 0.4, 160, 100);
+
+    // Street grid scrolling smoothly with speed
+    c.strokeStyle = '#1b2d45';
+    c.lineWidth = 3;
+    for (let gy = -90 + off; gy < h + 90; gy += 90) {
+      c.beginPath(); c.moveTo(x, y + gy); c.lineTo(x + w, y + gy + 18); c.stroke();
+    }
+    for (let gx = 90; gx < w; gx += 150) {
+      c.beginPath(); c.moveTo(x + gx, y); c.lineTo(x + gx + 40, y + h); c.stroke();
+    }
+
+    // Main blue Google Maps navigation route curving subtly with steering
+    const cx = x + w * 0.50;
+    const curve = (S.steerDeg / 450) * 140;
+    c.lineCap = 'round';
+    c.strokeStyle = '#1d4ed8';
+    c.lineWidth = 18;
+    c.beginPath();
+    c.moveTo(cx, y + h);
+    c.lineTo(cx, y + h * 0.65);
+    c.quadraticCurveTo(cx, y + h * 0.42, cx + 110 + curve, y + h * 0.22);
+    c.lineTo(cx + 220 + curve * 1.4, y);
+    c.stroke();
+
+    c.strokeStyle = '#38bdf8';
+    c.lineWidth = 10;
+    c.stroke();
+
+    // Highway shield
+    c.fillStyle = '#166534';
+    roundRectPath(c, cx + 90 + curve * 0.6, y + h * 0.26, 62, 24, 6);
+    c.fill();
+    c.strokeStyle = '#86efac'; c.lineWidth = 1.4; c.stroke();
+    c.fillStyle = '#fff'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
+    c.fillText('國道 1', cx + 121 + curve * 0.6, y + h * 0.26 + 17);
+
+    // Ego navigation blue puck
+    c.fillStyle = 'rgba(56,189,248,0.24)';
+    c.beginPath(); c.arc(cx, y + h * 0.66, 22, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#38bdf8';
+    c.beginPath();
+    c.moveTo(cx, y + h * 0.66 - 16);
+    c.lineTo(cx + 14, y + h * 0.66 + 14);
+    c.lineTo(cx, y + h * 0.66 + 7);
+    c.lineTo(cx - 14, y + h * 0.66 + 14);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    c.restore();
+  }
+
+  function drawPersistentCar(c, cx, cy, h) {
+    const img = S.carStyle === 3 ? IMG.carRear : IMG.carTop;
+    const w = S.carStyle === 3 ? h * 0.88 : h * 0.50;
+    // Headlight cones
+    if (S.lightMode >= 2 && S.carStyle === 2) {
+      const grad = c.createLinearGradient(cx, cy - h / 2, cx, cy - h / 2 - 42);
+      grad.addColorStop(0, 'rgba(224,242,254,0.48)');
+      grad.addColorStop(1, 'rgba(56,189,248,0)');
+      c.fillStyle = grad;
+      c.beginPath();
+      c.moveTo(cx - w * 0.38, cy - h / 2 + 4);
+      c.lineTo(cx - w * 0.85, cy - h / 2 - 42);
+      c.lineTo(cx + w * 0.85, cy - h / 2 - 42);
+      c.lineTo(cx + w * 0.38, cy - h / 2 + 4);
+      c.closePath();
+      c.fill();
+    }
+    // 8-zone USS radar arcs when slow or R
+    if ((S.speed <= 25 && S.gear !== 'P') || S.gear === 'R') {
+      c.strokeStyle = S.gear === 'R' ? '#f59e0b' : '#34d399';
+      c.lineWidth = 3.5;
+      c.beginPath(); c.arc(cx, cy - h / 2 - 2, w * 0.45, Math.PI * 1.2, Math.PI * 1.8); c.stroke();
+      c.beginPath(); c.arc(cx, cy + h / 2 + 2, w * 0.45, Math.PI * 0.2, Math.PI * 0.8); c.stroke();
+    }
+    if (img && img.complete) {
+      c.drawImage(img, cx - w / 2, cy - h / 2, w, h);
+    }
+    // Braking red taillight glow
+    if (S.braking) {
+      c.fillStyle = 'rgba(239,68,68,0.85)';
+      c.fillRect(cx - w * 0.36, cy + h / 2 - 8, w * 0.72, 5);
+    }
+    // Blinking turn signals on car body
+    if (S.turn !== '0' && S.blinkOn) {
+      c.fillStyle = '#fbbf24';
+      const sx = S.turn === 'L' ? cx - w * 0.46 : cx + w * 0.46;
+      c.beginPath(); c.arc(sx, cy - h * 0.36, 4.5, 0, Math.PI * 2); c.fill();
+      c.beginPath(); c.arc(sx, cy + h * 0.38, 4.5, 0, Math.PI * 2); c.fill();
+    }
+    // Door open red indicator
+    if (S.doorOpen) {
+      c.fillStyle = 'rgba(244,63,94,0.85)';
+      roundRectPath(c, cx - w * 0.65, cy - 12, 22, 24, 5);
+      c.fill();
+      c.fillStyle = '#fff'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center';
+      c.fillText('門', cx - w * 0.65 + 11, cy + 4);
+    }
+  }
+
+  function drawCommonHud(c, W, H, splitMode = false) {
+    // Side vignettes
+    const gL = c.createLinearGradient(0, 0, splitMode ? 350 : 280, 0);
+    gL.addColorStop(0, splitMode ? 'rgba(5,11,22,1)' : 'rgba(4,10,20,0.92)');
+    gL.addColorStop(0.75, splitMode ? 'rgba(6,15,30,0.94)' : 'rgba(4,10,20,0.45)');
+    gL.addColorStop(1, 'rgba(4,10,20,0)');
+    c.fillStyle = gL; c.fillRect(0, 0, splitMode ? 350 : 280, H);
+
+    const gR = c.createLinearGradient(W, 0, W - (splitMode ? 350 : 280), 0);
+    gR.addColorStop(0, splitMode ? 'rgba(5,11,22,1)' : 'rgba(4,10,20,0.92)');
+    gR.addColorStop(0.75, splitMode ? 'rgba(6,15,30,0.94)' : 'rgba(4,10,20,0.45)');
+    gR.addColorStop(1, 'rgba(4,10,20,0)');
+    c.fillStyle = gR; c.fillRect(W - (splitMode ? 350 : 280), 0, splitMode ? 350 : 280, H);
+
+    const gB = c.createLinearGradient(0, H, 0, H - 96);
+    gB.addColorStop(0, 'rgba(4,10,20,0.94)');
+    gB.addColorStop(1, 'rgba(4,10,20,0)');
+    c.fillStyle = gB; c.fillRect(0, H - 96, W, 96);
+
+    // Top-left status lights
+    c.textAlign = 'left';
+    c.font = 'bold 13px sans-serif';
+    c.fillStyle = S.ready ? '#22e58a' : '#64748b';
+    c.fillText(S.ready ? '● READY' : '○ STANDBY', 24, 32);
+    c.fillStyle = S.lightMode > 0 ? '#38bdf8' : '#64748b';
+    c.fillText(LIGHT_NAMES[S.lightMode], 106, 32);
+    c.fillStyle = DRIVE_COLORS[S.driveMode];
+    c.fillText(DRIVE_NAMES[S.driveMode], 184, 32);
+
+    // Google Nav card
+    c.fillStyle = 'rgba(10,22,38,0.88)';
+    roundRectPath(c, 22, 50, 244, 72, 12); c.fill();
+    c.strokeStyle = 'rgba(56,189,248,0.4)'; c.lineWidth = 1.4; c.stroke();
+    c.fillStyle = '#34d399'; c.font = 'bold 26px sans-serif'; c.fillText('↱', 38, 92);
+    c.fillStyle = '#fff'; c.font = 'bold 18px sans-serif'; c.fillText('350 公尺 右轉', 76, 80);
+    c.fillStyle = '#94a3b8'; c.font = '13px sans-serif'; c.fillText('往 市政路 · 16:58 抵達', 76, 104);
+
+    // Aegis Speedcam Alert Card (flashes red if overspeed > 70!)
+    if (S.aegisAlert) {
+      const over = S.speed > 70;
+      c.fillStyle = over && S.blinkOn ? 'rgba(185,28,28,0.92)' : 'rgba(46,12,22,0.92)';
+      roundRectPath(c, 22, 134, 244, 64, 12); c.fill();
+      c.strokeStyle = '#f43f5e'; c.lineWidth = 2; c.stroke();
+      c.fillStyle = '#ef4444'; roundRectPath(c, 34, 149, 28, 32, 6); c.fill();
+      c.fillStyle = '#fff'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center'; c.fillText('固', 48, 171);
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(86, 165, 19, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#ef4444'; c.lineWidth = 4; c.stroke();
+      c.fillStyle = '#0f172a'; c.font = '900 15px sans-serif'; c.fillText('70', 86, 171);
+      c.textAlign = 'left'; c.fillStyle = '#fecdd3'; c.font = 'bold 12px sans-serif';
+      c.fillText(over ? '⚠ 超速請減速！' : '固定式測速照相', 116, 159);
+      c.fillStyle = '#fff'; c.font = 'bold 17px sans-serif';
+      c.fillText(`${Math.max(10, Math.round(S.aegisDist))} m`, 116, 183);
+    }
+
+    // Bottom-Left Speed & Power Bar
+    c.textAlign = 'left';
+    c.fillStyle = '#ffffff';
+    c.font = 'italic 800 72px sans-serif';
+    c.fillText(`${Math.round(S.speed)}`, 24, H - 72);
+    c.fillStyle = '#94a3b8'; c.font = 'bold 16px sans-serif';
+    c.fillText('km/h', 124, H - 74);
+
+    // Power / Regen Bar
+    c.fillStyle = '#1e293b'; roundRectPath(c, 24, H - 54, 232, 10, 5); c.fill();
+    const mid = 24 + 116;
+    if (S.braking) {
+      c.fillStyle = '#34d399';
+      roundRectPath(c, mid - 72, H - 54, 72, 10, 5); c.fill();
+    } else if (S.throttle > 0.05 || S.speed > 5) {
+      const pw = Math.min(114, 18 + S.throttle * 95 + (S.speed / 160) * 30);
+      const pg = c.createLinearGradient(mid, 0, mid + 116, 0);
+      pg.addColorStop(0, '#f59e0b'); pg.addColorStop(1, '#ef4444');
+      c.fillStyle = pg;
+      roundRectPath(c, mid, H - 54, pw, 10, 5); c.fill();
+    }
+    c.fillStyle = '#34d399'; c.font = 'bold 11px sans-serif'; c.fillText('◄ 動能回收', 24, H - 28);
+    c.fillStyle = '#fb7185'; c.textAlign = 'right'; c.fillText('動力輸出 ►', 256, H - 28);
+
+    // Right side: Trip, Persistent Car, Battery & Range
+    c.textAlign = 'right';
+    c.fillStyle = '#e2e8f0'; c.font = 'bold 15px sans-serif';
+    c.fillText(`行程 A  ${S.tripA.toFixed(1)} km`, W - 24, 34);
+    c.fillStyle = '#94a3b8'; c.font = '12.5px sans-serif';
+    c.fillText(`總里程 ${S.odo.toLocaleString()} km`, W - 24, 54);
+
+    drawPersistentCar(c, W - 96, 178, 176);
+
+    const rangeKm = Math.round(S.soc * S.kmPerPct);
+    c.textAlign = 'right';
+    c.fillStyle = S.charging ? '#34d399' : '#94a3b8';
+    c.font = 'bold 12px sans-serif';
+    c.fillText(S.charging ? '⚡ 充電中 +10.8 kW · 預計 18:10' : `可行駛電量（1% = ${S.kmPerPct.toFixed(1)} km）`, W - 24, H - 96);
+    c.fillStyle = S.charging ? '#34d399' : '#38bdf8';
+    c.font = 'bold 28px sans-serif';
+    c.fillText(`${S.soc}% · ${rangeKm} km`, W - 24, H - 62);
+    c.fillStyle = '#1e293b'; roundRectPath(c, W - 244, H - 48, 220, 11, 5.5); c.fill();
+    c.fillStyle = S.charging ? '#34d399' : '#38bdf8';
+    roundRectPath(c, W - 244, H - 48, 220 * (S.soc / 100), 11, 5.5); c.fill();
+
+    // Bottom-Center Dock (Clock · ADAS · Gear)
+    c.fillStyle = 'rgba(10,18,32,0.92)';
+    roundRectPath(c, 330, H - 56, 620, 42, 21); c.fill();
+    c.strokeStyle = 'rgba(148,163,184,0.3)'; c.lineWidth = 1.2; c.stroke();
+    const now = new Date();
+    const hm = now.toTimeString().slice(0, 5);
+    c.textAlign = 'left'; c.fillStyle = '#cbd5e1'; c.font = 'bold 15px sans-serif';
+    c.fillText(`24.5°C  ·  ${hm}`, 362, H - 30);
+
+    // ADAS pill
+    c.textAlign = 'center';
+    c.fillStyle = S.accMode > 0 ? '#6ee7b7' : '#64748b';
+    c.font = 'bold 15px sans-serif';
+    c.fillText(`${ACC_NAMES[S.accMode]}${S.lkaOn ? ' · 車道置中 ▰▰▰▱' : ''}`, 640, H - 30);
+
+    // P R N D gear strip
+    ['P', 'R', 'N', 'D'].forEach((g, idx) => {
+      const gx = 835 + idx * 28;
+      c.fillStyle = g === S.gear ? (g === 'R' ? '#f43f5e' : g === 'D' ? '#34d399' : '#38bdf8') : '#475569';
+      c.font = g === S.gear ? '900 18px sans-serif' : 'bold 16px sans-serif';
+      c.fillText(g, gx, H - 29);
+    });
+  }
+
+  function drawTopStripsAndBvm(c, W, H) {
+    // Narrow-lane ahead strip (<20 km/h when enabled & not R/P) OR Rear mirror strip (when enabled)
+    const showAhead = S.stripAheadOn && S.gear === 'D' && S.speed < 20;
+    const showRear = !showAhead && S.stripRearOn && S.gear !== 'R';
+    if (showAhead || showRear) {
+      const sw = 540, sh = showAhead ? 136 : 104;
+      const sx = (W - sw) / 2, sy = 16;
+      c.save();
+      roundRectPath(c, sx, sy, sw, sh, 10); c.clip();
+      const im = showAhead ? IMG.simNarrow : IMG.simRear;
+      if (im && im.complete) c.drawImage(im, sx, sy, sw, sh);
+      if (showAhead) {
+        c.fillStyle = '#050b16'; c.fillRect(sx + sw / 2 - 2, sy, 4, sh);
+        c.strokeStyle = '#ff8a00'; c.lineWidth = 3.5; c.setLineDash([10, 7]);
+        c.beginPath(); c.moveTo(sx + 166, sy + 28); c.lineTo(sx + 142, sy + sh - 4); c.stroke();
+        c.beginPath(); c.moveTo(sx + sw - 166, sy + 28); c.lineTo(sx + sw - 142, sy + sh - 4); c.stroke();
+        c.setLineDash([]);
+        c.beginPath(); c.moveTo(sx + 166, sy + 28); c.lineTo(sx + 206, sy + 28); c.stroke();
+        c.beginPath(); c.moveTo(sx + sw - 206, sy + 28); c.lineTo(sx + sw - 166, sy + 28); c.stroke();
+      }
+      c.restore();
+      c.strokeStyle = showAhead ? '#f59e0b' : '#22d3ee'; c.lineWidth = 2.4;
+      roundRectPath(c, sx, sy, sw, sh, 10); c.stroke();
+      c.fillStyle = 'rgba(5,11,22,0.84)'; roundRectPath(c, sx + 10, sy + 8, 178, 22, 6); c.fill();
+      c.fillStyle = showAhead ? '#fde68a' : '#67e8f9'; c.font = 'bold 12px sans-serif'; c.textAlign = 'left';
+      c.fillText(showAhead ? '窄巷前畫面（<20 km/h 自動）' : '170° 長條電子後視鏡（防眩）', sx + 18, sy + 23);
+    }
+
+    // Turn Signal Chevron + Live BVM Side Camera Window!
+    if (S.turn !== '0') {
+      const isL = S.turn === 'L';
+      if (S.blinkOn) {
+        c.fillStyle = '#22ee66';
+        c.font = '900 32px sans-serif';
+        c.textAlign = 'center';
+        c.fillText(isL ? '◄' : '►', isL ? 320 : W - 320, 42);
+      }
+      const bw = 276, bh = 166;
+      const bx = isL ? 286 : W - 286 - bw;
+      const by = 56;
+      c.save();
+      roundRectPath(c, bx, by, bw, bh, 12); c.clip();
+      if (IMG.simBvm && IMG.simBvm.complete) {
+        if (!isL) {
+          c.translate(bx + bw, by); c.scale(-1, 1);
+          c.drawImage(IMG.simBvm, 0, 0, bw, bh);
+        } else {
+          c.drawImage(IMG.simBvm, bx, by, bw, bh);
+        }
+      }
+      c.restore();
+      c.strokeStyle = '#34d399'; c.lineWidth = 2.6;
+      roundRectPath(c, bx, by, bw, bh, 12); c.stroke();
+      c.fillStyle = 'rgba(5,11,22,0.86)'; roundRectPath(c, bx + 8, by + 8, 132, 22, 6); c.fill();
+      c.fillStyle = '#6ee7b7'; c.font = 'bold 11.5px sans-serif'; c.textAlign = 'left';
+      c.fillText(isL ? '左 USB 盲點鏡頭 BVM' : '右 USB 盲點鏡頭 BVM', bx + 15, by + 23);
+    }
+  }
+
+  function drawRacingHud(c, W, H) {
+    c.fillStyle = '#060910'; c.fillRect(0, 0, W, H);
+    const rpmK = !S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
+      Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2);
+    const kw = S.braking ? -28 : Math.round(S.throttle * 145 + (S.speed / 160) * 45);
+
+    // Top 24-LED shift bar
+    const lit = Math.round((rpmK / 7.8) * 24);
+    for (let i = 0; i < 24; i++) {
+      const lx = 330 + i * 26;
+      const on = i < lit;
+      c.fillStyle = !on ? '#1d1218' : i < 10 ? '#22c55e' : i < 17 ? '#f59e0b' : '#ef4444';
+      roundRectPath(c, lx, 14, 20, 11, 3); c.fill();
+    }
+
+    function drawDial(cx, cy, r, maxVal, val, stepMaj, stepMin, redFrom, unit, centerTxt, subTxt) {
+      const g = c.createRadialGradient(cx, cy, 10, cx, cy, r);
+      g.addColorStop(0, '#141e30'); g.addColorStop(0.85, '#090e18'); g.addColorStop(1, '#05080f');
+      c.fillStyle = g; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#94a3b8'; c.lineWidth = 3.5; c.stroke();
+      c.strokeStyle = 'rgba(239,68,68,0.45)'; c.lineWidth = 2;
+      c.beginPath(); c.arc(cx, cy, r - 9, 0, Math.PI * 2); c.stroke();
+
+      const start = 150 * Math.PI / 180, sweep = 240 * Math.PI / 180;
+      const tr = r - 24;
+      c.strokeStyle = '#1a2332'; c.lineWidth = 10;
+      c.beginPath(); c.arc(cx, cy, tr, start, start + sweep); c.stroke();
+
+      if (redFrom !== null) {
+        const rs = start + (redFrom / maxVal) * sweep;
+        c.strokeStyle = '#ff1e32'; c.lineWidth = 11;
+        c.beginPath(); c.arc(cx, cy, tr, rs, start + sweep); c.stroke();
+      }
+      const frac = Math.min(1, Math.max(0, val / maxVal));
+      if (frac > 0.005) {
+        c.strokeStyle = val >= (redFrom || 999) ? '#ff2438' : (unit === 'KM/H' ? '#38bdf8' : '#f59e0b');
+        c.lineWidth = 10;
+        c.beginPath(); c.arc(cx, cy, tr, start, start + sweep * frac); c.stroke();
+      }
+
+      // Ticks & Numbers
+      for (let v = 0; v <= maxVal + 0.001; v += stepMin) {
+        const a = start + (v / maxVal) * sweep;
+        const maj = Math.abs(v % stepMaj) < 0.01 || Math.abs((v % stepMaj) - stepMaj) < 0.01;
+        const isRed = redFrom !== null && v >= redFrom;
+        c.strokeStyle = isRed ? '#ff2a3c' : (maj ? '#f1f5f9' : '#64748b');
+        c.lineWidth = maj ? 3.2 : 1.6;
+        const r1 = r - (maj ? 34 : 24), r2 = r - 12;
+        c.beginPath();
+        c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        c.stroke();
+        if (maj) {
+          c.fillStyle = isRed ? '#ff4d5a' : '#e2e8f0';
+          c.font = unit === 'KM/H' ? 'bold 15px sans-serif' : 'italic 800 20px sans-serif';
+          c.textAlign = 'center';
+          const lr = r - 56;
+          c.fillText(`${Math.round(v)}`, cx + Math.cos(a) * lr, cy + Math.sin(a) * lr + 6);
+        }
+      }
+
+      c.fillStyle = '#94a3b8'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center';
+      c.fillText(unit, cx, cy - r * 0.24);
+      c.fillStyle = unit === 'KM/H' ? '#ffffff' : '#ff8a65';
+      c.font = unit === 'KM/H' ? 'italic 800 46px sans-serif' : 'bold 24px sans-serif';
+      c.fillText(centerTxt, cx, cy + r * 0.45);
+      c.fillStyle = unit === 'KM/H' ? DRIVE_COLORS[S.driveMode] : '#cbd5e1';
+      c.font = 'bold 14px sans-serif';
+      c.fillText(subTxt, cx, cy + r * 0.66);
+
+      // Analog Needle
+      const na = start + frac * sweep;
+      c.save(); c.translate(cx, cy); c.rotate(na + Math.PI / 2);
+      c.fillStyle = '#ff2438';
+      c.beginPath(); c.moveTo(-6, 18); c.lineTo(0, -(r - 22)); c.lineTo(6, 18); c.closePath(); c.fill();
+      c.restore();
+      c.fillStyle = '#1e293b'; c.beginPath(); c.arc(cx, cy, 13, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#cbd5e1'; c.lineWidth = 2.4; c.stroke();
+      c.fillStyle = '#ff2438'; c.beginPath(); c.arc(cx, cy, 5, 0, Math.PI * 2); c.fill();
+    }
+
+    drawDial(206, 254, 178, 8, rpmK, 1, 0.5, 6.5, '×1000 RPM', `${kw >= 0 ? '+' : ''}${kw} kW`, `TRIP ${S.tripA.toFixed(1)} km`);
+    drawDial(W - 206, 254, 178, 220, S.speed, 20, 10, 180, 'KM/H', `${Math.round(S.speed)}`, DRIVE_NAMES[S.driveMode]);
+
+    // Center Gear Box + Persistent Car + TPMS + Analog Fuel Gauge
+    c.fillStyle = '#0d131d'; roundRectPath(c, 424, 52, 112, 132, 16); c.fill();
+    c.strokeStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.lineWidth = 2.2; c.stroke();
+    c.fillStyle = '#94a3b8'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.fillText('GEAR', 480, 74);
+    c.fillStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.font = 'italic 900 62px sans-serif';
+    c.fillText(S.gear, 480, 144);
+
+    drawPersistentCar(c, 600, 142, 178);
+
+    c.fillStyle = '#0d131d'; roundRectPath(c, 666, 52, 194, 132, 16); c.fill();
+    c.strokeStyle = 'rgba(203,213,225,0.28)'; c.lineWidth = 1.4; c.stroke();
+    c.fillStyle = '#94a3b8'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.fillText('四輪胎壓 ＆ 胎溫', 763, 74);
+    c.font = 'bold 14px sans-serif'; c.textAlign = 'left'; c.fillStyle = '#34d399';
+    c.fillText('FL 38 · 34°C', 678, 112); c.fillText('FR 38 · 34°C', 772, 112);
+    c.fillText('RL 38 · 33°C', 678, 154); c.fillText('RR 38 · 33°C', 772, 154);
+
+    // Analog Fuel Gauge Box
+    c.fillStyle = '#0d131d'; roundRectPath(c, 424, 286, 436, 124, 16); c.fill();
+    c.strokeStyle = 'rgba(203,213,225,0.28)'; c.lineWidth = 1.4; c.stroke();
+    const fcx = 532, fcy = 382, fr = 72;
+    const fStart = 190 * Math.PI / 180, fSweep = 160 * Math.PI / 180;
+    c.strokeStyle = '#1e293b'; c.lineWidth = 9; c.beginPath(); c.arc(fcx, fcy, fr, fStart, fStart + fSweep); c.stroke();
+    c.strokeStyle = '#ef4444'; c.lineWidth = 9; c.beginPath(); c.arc(fcx, fcy, fr, fStart, fStart + fSweep * 0.2); c.stroke();
+    c.strokeStyle = '#22e58a'; c.lineWidth = 8; c.beginPath(); c.arc(fcx, fcy, fr, fStart, fStart + fSweep * (S.soc / 100)); c.stroke();
+    const fAng = fStart + (S.soc / 100) * fSweep;
+    c.save(); c.translate(fcx, fcy); c.rotate(fAng + Math.PI / 2);
+    c.fillStyle = '#ff6b35'; c.beginPath(); c.moveTo(-4, 8); c.lineTo(0, -64); c.lineTo(4, 8); c.closePath(); c.fill();
+    c.restore();
+    c.fillStyle = '#cbd5e1'; c.beginPath(); c.arc(fcx, fcy, 6, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#ff4d5a'; c.font = 'bold 14px sans-serif'; c.textAlign = 'right'; c.fillText('E', fcx - fr - 8, fcy);
+    c.fillStyle = '#e2e8f0'; c.textAlign = 'left'; c.fillText('F', fcx + fr + 8, fcy);
+    c.fillStyle = '#94a3b8'; c.textAlign = 'center'; c.font = 'bold 11px sans-serif'; c.fillText('FUEL', fcx, fcy - 28);
+
+    c.textAlign = 'left'; c.fillStyle = '#94a3b8'; c.font = '13px sans-serif';
+    c.fillText(`油表電量 · 1% = ${S.kmPerPct.toFixed(1)} km`, 650, 326);
+    c.fillStyle = '#ffffff'; c.font = 'bold 34px sans-serif';
+    c.fillText(`${S.soc}%`, 650, 376);
+    c.fillStyle = '#38bdf8'; c.font = 'bold 26px sans-serif';
+    c.fillText(`${Math.round(S.soc * S.kmPerPct)} km`, 738, 376);
+
+    // Bottom ADAS Strip
+    c.fillStyle = 'rgba(16,185,129,0.16)'; roundRectPath(c, 424, 426, 436, 34, 17); c.fill();
+    c.strokeStyle = 'rgba(52,211,153,0.45)'; c.lineWidth = 1.4; c.stroke();
+    c.fillStyle = '#6ee7b7'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center';
+    c.fillText(`${ACC_NAMES[S.accMode]}${S.lkaOn ? ' · 車道置中 ▰▰▰▱' : ''}  |  24.5°C`, 642, 448);
+
+    return rpmK;
+  }
+
+  function drawAroundFull(c, W, H) {
+    // Dynamic curved 3D road + animated vehicles responding to steering angle!
+    c.fillStyle = '#101a24'; c.fillRect(0, 0, W, H);
+    const bend = (S.steerDeg / 450) * 180;
+    if (IMG.around3d && IMG.around3d.complete) {
+      c.save();
+      // Subtle lateral shift with steering so the 3D scene feels alive
+      c.translate(bend * 0.25, 0);
+      c.drawImage(IMG.around3d, -40, 0, W + 80, H);
+      c.restore();
+    }
+    // Animated dynamic lane curve overlay reacting to steering wheel
+    c.strokeStyle = 'rgba(56,189,248,0.42)';
+    c.lineWidth = 3;
+    c.setLineDash([18, 16]);
+    c.lineDashOffset = -S.roadOffset * 2.5;
+    [-125, 125].forEach(dx => {
+      c.beginPath();
+      c.moveTo(W / 2 + dx, H);
+      c.quadraticCurveTo(W / 2 + dx * 0.6 + bend * 0.35, H * 0.45, W / 2 + dx * 0.22 + bend, 40);
+      c.stroke();
+    });
+    c.setLineDash([]);
+
+    // Lead car distance pill (pulsing gently with speed)
+    const leadDist = Math.max(6, Math.round(10 + Math.sin(S.t * 1.2) * 2));
+    c.fillStyle = 'rgba(11,42,58,0.92)';
+    roundRectPath(c, W / 2 - 22 + bend * 0.45, 58, 72, 30, 15); c.fill();
+    c.strokeStyle = 'rgba(56,170,235,0.7)'; c.lineWidth = 1.6; c.stroke();
+    c.fillStyle = '#fff'; c.font = 'bold 16px sans-serif'; c.textAlign = 'center';
+    c.fillText(`${leadDist} m`, W / 2 + 14 + bend * 0.45, 78);
+
+    drawCommonHud(c, W, H, false);
+  }
+
+  function drawSentryCluster(c, W, H) {
+    const pulse = 0.5 + 0.5 * Math.sin(S.t * 3.0);
+    if (S.sentryStyle === 'A') {
+      c.fillStyle = '#020306'; c.fillRect(0, 0, W, H);
+      const rg = c.createRadialGradient(W / 2, H * 0.45, 20, W / 2, H * 0.45, 260);
+      rg.addColorStop(0, `rgba(255,36,56,${0.48 + pulse * 0.2})`);
+      rg.addColorStop(1, 'rgba(2,3,6,0)');
+      c.fillStyle = rg; c.fillRect(0, 0, W, H);
+      [130, 165, 200].forEach((r, i) => {
+        c.strokeStyle = `rgba(255,34,51,${0.32 - i * 0.09})`;
+        c.lineWidth = 2; c.beginPath(); c.arc(W / 2, H * 0.45, r + pulse * 8, 0, Math.PI * 2); c.stroke();
+      });
+      c.fillStyle = '#0e131b'; c.beginPath(); c.arc(W / 2, H * 0.45, 102, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#ff2438'; c.lineWidth = 5; c.stroke();
+      const cg = c.createRadialGradient(W / 2, H * 0.45, 4, W / 2, H * 0.45, 58);
+      cg.addColorStop(0, '#fff5f5'); cg.addColorStop(0.28, '#ff2a3c'); cg.addColorStop(1, '#26060b');
+      c.fillStyle = cg; c.beginPath(); c.arc(W / 2, H * 0.45, 58, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#fff'; c.font = '900 34px sans-serif'; c.textAlign = 'center';
+      c.fillText('SENTRY MODE', W / 2, H - 72);
+      c.fillStyle = '#b8c7d6'; c.font = '18px sans-serif';
+      c.fillText('360° 四鏡頭哨兵監控錄影中（點擊 n7 Pro 可切 A/B/C/D）', W / 2, H - 36);
+    } else if (S.sentryStyle === 'B') {
+      c.fillStyle = '#040a12'; c.fillRect(0, 0, W, H);
+      const r = 185;
+      c.strokeStyle = 'rgba(56,189,248,0.65)'; c.lineWidth = 2.5;
+      c.beginPath(); c.arc(W / 2, H / 2, r, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = 'rgba(56,189,248,0.14)';
+      c.beginPath(); c.moveTo(W / 2, H / 2);
+      c.arc(W / 2, H / 2, r, S.t % (Math.PI * 2), (S.t % (Math.PI * 2)) + 0.9);
+      c.closePath(); c.fill();
+      if (IMG.carTop && IMG.carTop.complete) c.drawImage(IMG.carTop, W / 2 - 46, H / 2 - 92, 92, 184);
+      // Left & Right glass cards
+      c.fillStyle = 'rgba(13,24,38,0.88)';
+      roundRectPath(c, 52, 110, 310, 250, 20); c.fill();
+      roundRectPath(c, W - 362, 110, 310, 250, 20); c.fill();
+      c.strokeStyle = 'rgba(56,189,248,0.45)'; c.stroke();
+      c.textAlign = 'left'; c.fillStyle = '#fff'; c.font = 'bold 26px sans-serif'; c.fillText('哨兵監控中', 82, 165);
+      c.fillStyle = '#ff4d5a'; c.font = '900 32px sans-serif'; c.fillText('● REC 360°', 82, 224);
+      c.fillStyle = '#cbd5e1'; c.font = '18px sans-serif'; c.fillText('靈敏度：中 · 事件 0 筆', 82, 286);
+      c.textAlign = 'right'; c.fillStyle = '#fff'; c.font = 'bold 34px sans-serif'; c.fillText(`${S.soc}% · ${Math.round(S.soc * S.kmPerPct)} km`, W - 82, 185);
+      c.fillStyle = '#22e58a'; c.font = 'bold 22px sans-serif'; c.fillText('GT6 48°C 正常', W - 82, 252);
+      c.fillStyle = '#38bdf8'; c.fillText('P 檔 360° 戒備中', W - 82, 310);
+    } else if (S.sentryStyle === 'C') {
+      c.fillStyle = '#000000'; c.fillRect(0, 0, W, H);
+      c.strokeStyle = '#ff3848'; c.lineWidth = 6;
+      c.beginPath(); c.moveTo(W / 2, 95); c.lineTo(W / 2 + 86, 130);
+      c.quadraticCurveTo(W / 2 + 88, 250, W / 2, 304);
+      c.quadraticCurveTo(W / 2 - 88, 250, W / 2 - 86, 130);
+      c.closePath(); c.fillStyle = '#0a1422'; c.fill(); c.stroke();
+      c.fillStyle = '#fff'; c.font = 'bold 32px sans-serif'; c.textAlign = 'center';
+      c.fillText('● 360° 哨兵警戒中', W / 2, 368);
+      c.fillStyle = '#64748b'; c.font = '16px sans-serif';
+      c.fillText('OLED 極簡純黑低功耗 · 120s 防烙印漂移', W / 2, 404);
+    } else {
+      c.fillStyle = '#06090f'; c.fillRect(0, 0, W, H);
+      c.strokeStyle = '#ff2a3c'; c.lineWidth = 6; c.beginPath(); c.arc(240, H / 2, 145, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = '#ff4d5a'; c.font = '900 44px sans-serif'; c.textAlign = 'center'; c.fillText('● REC', 240, H / 2);
+      c.fillStyle = '#cbd5e1'; c.font = '18px sans-serif'; c.fillText('360° 偵測開啟', 240, H / 2 + 42);
+      if (IMG.carRear && IMG.carRear.complete) c.drawImage(IMG.carRear, W / 2 - 110, 96, 220, 248);
+      c.strokeStyle = '#38bdf8'; c.lineWidth = 6; c.beginPath(); c.arc(W - 240, H / 2, 145, 0, Math.PI * 2); c.stroke();
+      c.fillStyle = '#fff'; c.font = '900 48px sans-serif'; c.fillText(`${S.soc}%`, W - 240, H / 2 + 8);
+      c.fillStyle = '#7dd3fc'; c.font = '20px sans-serif'; c.fillText(`${Math.round(S.soc * S.kmPerPct)} km`, W - 240, H / 2 + 46);
+    }
+  }
+
+  function renderClusterFrame() {
+    const W = cCanvas.width, H = cCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    let rpmK = !S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
+      Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2);
+
+    if (S.gear === 'P' && S.sentryOn) {
+      drawSentryCluster(ctx, W, H);
+    } else if (S.clusterMode === 'racing') {
+      rpmK = drawRacingHud(ctx, W, H);
+      drawTopStripsAndBvm(ctx, W, H);
+    } else if (S.clusterMode === 'around_full') {
+      drawAroundFull(ctx, W, H);
+      drawTopStripsAndBvm(ctx, W, H);
+    } else {
+      const split = S.clusterMode === 'split';
+      drawAnimatedMap(ctx, 0, 0, W, H);
+      drawCommonHud(ctx, W, H, split);
+
+      // Style 1-B: Floating 3D AroundView card right on top of Full Map (exact ClusterLayoutConfig y=366/720 -> 200/480, zero overlap with top strip!)
+      if (S.clusterMode === 'map_around') {
+        const ax = 284, ay = 196, aw = 278, ah = 198;
+        ctx.save();
+        roundRectPath(ctx, ax, ay, aw, ah, 14); ctx.clip();
+        if (IMG.around3d && IMG.around3d.complete) {
+          ctx.drawImage(IMG.around3d, ax - 80 + (S.steerDeg / 450) * 30, ay, aw + 160, ah);
+        }
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(56,189,248,0.8)'; ctx.lineWidth = 2.4;
+        roundRectPath(ctx, ax, ay, aw, ah, 14); ctx.stroke();
+        ctx.fillStyle = 'rgba(6,16,30,0.88)'; roundRectPath(ctx, ax + 10, ay + 10, 114, 24, 7); ctx.fill();
+        ctx.fillStyle = '#7dd3fc'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left';
+        ctx.fillText('● AI 周圍車輛', ax + 18, ay + 26);
+      }
+      drawTopStripsAndBvm(ctx, W, H);
+    }
+
+    // Update live WebAudio 6-supercar exhaust synthesizer
+    window.N7Audio.updateEngine(rpmK, S.throttle, S.engineCabin, S.engineAvas, S.volume * 3);
+  }
+
+  // ==================== 15.6" CENTER CONSOLE LIVE THEME RENDERER ====================
+  function renderCenterTheme() {
+    const vp = document.getElementById('centerViewport');
+    const now = new Date();
+    const hm = now.toTimeString().slice(0, 5);
+    const track = TRACKS[S.trackIdx];
+    const rangeKm = Math.round(S.soc * S.kmPerPct);
+    const { cpu, ramFree } = computeCpuRam();
+
+    document.querySelectorAll('#themeSwitcher .sw-mode').forEach(b => {
+      b.classList.toggle('on', b.dataset.theme === S.centerTheme);
+    });
+
+    if (S.centerTheme === 'OEM') {
+      vp.innerHTML = `
+        <div class="theme-root" style="background:linear-gradient(180deg,#162030,#0c121c); justify-content:center; align-items:center; text-align:center; gap:14px;">
+          <div style="font-size:15px; font-weight:800; color:#cbd5e1;">Luxgen n7 原廠桌面模式</div>
+          <img src="assets/home_n7_car_front_34_cutout.png" style="width:78%; opacity:0.88;">
+          <div style="font-size:11px; color:#94a3b8; max-width:270px; line-height:1.5;">
+            切回原廠桌面仍具備<strong>防反鎖三重機制</strong>：<br>
+            ① 點右下角藍色 <strong>n7 浮球</strong> · ② 按方向盤 <strong>★ 星星鍵</strong> · ③ 點上方切換 A/B/C/D。
+          </div>
+          <button class="demo-btn active" id="oemBackBtn">← 立即返回 n7 Pro 客製中控</button>
+        </div>`;
+      vp.querySelector('#oemBackBtn').onclick = () => { S.centerTheme = 'A'; renderCenterTheme(); toast('已切回 n7 Pro 客製中控'); };
+      return;
+    }
+
+    const mediaHtml = `
+      <div class="media-row">
+        <div class="media-art">♪</div>
+        <div class="media-info">
+          <div class="m-app">♪ ${track.app}</div>
+          <div class="m-title">${track.title}</div>
+          <div class="m-artist">${track.artist}</div>
+        </div>
+        <div class="media-ctrls">
+          <button class="m-btn" data-act="prev">⏮</button>
+          <button class="m-btn" data-act="play">${S.playing ? '⏸' : '▶'}</button>
+          <button class="m-btn" data-act="next">⏭</button>
+        </div>
+      </div>
+      <div class="m-prog-track"><div class="m-prog-fill" style="width:${Math.round(S.trackProg * 100)}%;"></div></div>`;
+
+    const dockHtml = `
+      <div class="dock-row">
+        ${APPS.map(a => `<div class="dock-tile" data-app="${a.id}"><span class="di" style="color:${a.color}">${a.icon}</span><span class="dl">${a.label.split(' ')[0]}</span></div>`).join('')}
+      </div>`;
+
+    const glowColor = S.charging ? 'rgba(52,211,153,0.34)' :
+                      S.centerTheme === 'D' ? `${DRIVE_COLORS[S.driveMode]}44` :
+                      S.lightMode >= 2 ? 'rgba(56,189,248,0.28)' : 'rgba(244,63,94,0.20)';
+
+    if (S.centerTheme === 'A') {
+      vp.innerHTML = `
+        <div class="theme-root" style="background:#0a0f18;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+            <div><div style="font-size:34px; font-weight:300; line-height:1;">${hm}</div><div style="font-size:10px; color:#94a3b8; margin-top:2px;">12月30日 週三</div></div>
+            <div style="text-align:right;"><div style="font-size:20px; font-weight:800;">24.5°C</div><div style="font-size:9px; color:#94a3b8;">車外即時溫度</div></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div style="flex:1;">
+              <div style="font-size:28px; font-weight:800; line-height:1;">${rangeKm} <span style="font-size:12px; color:#94a3b8;">km</span></div>
+              <div style="height:5px; background:#1e293b; border-radius:99px; margin:5px 0; overflow:hidden;"><div style="width:${S.soc}%; height:100%; background:${S.charging ? '#34d399' : 'linear-gradient(90deg,#06b6d4,#67e8f9)'};"></div></div>
+              <div style="font-size:9px; color:${S.charging ? '#34d399' : '#94a3b8'};">${S.charging ? '⚡ 充電中 +10.8 kW · 預計 18:10' : `電量 ${S.soc}% · 總里程 ${S.odo.toLocaleString()} km`}</div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:3.5px;">
+              <span class="status-pill ${S.doorLocked ? '' : 'warn'}" data-act="lock">● ${S.doorLocked ? '已上鎖' : '未上鎖'}</span>
+              <span class="status-pill ${S.doorOpen ? 'warn' : ''}" data-act="door">● ${S.doorOpen ? '車門未關' : '車門全閉'}</span>
+              <span class="status-pill sky">● ${S.gear} 檔</span>
+              <span class="status-pill">● 胎壓正常</span>
+            </div>
+          </div>
+          <div class="hero-car-stage">
+            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 65%, ${glowColor}, transparent 72%);"></div>
+            <img src="assets/home_n7_car_rear_34_cutout.png" alt="n7">
+          </div>
+          <div class="round-q-row">
+            <button class="rq-btn ${S.lightMode > 0 ? 'on' : ''}" data-act="light"><div class="rq-circle">☼</div><span>${LIGHT_NAMES[S.lightMode]}</span></button>
+            <button class="rq-btn on" data-act="drive"><div class="rq-circle">◈</div><span>${DRIVE_NAMES[S.driveMode]}</span></button>
+            <button class="rq-btn ${S.doorLocked ? '' : 'rose on'}" data-act="lock"><div class="rq-circle">🔒</div><span>${S.doorLocked ? '已上鎖' : '解鎖中'}</span></button>
+            <button class="rq-btn ${S.surroundOpen ? 'on' : ''}" data-act="surround"><div class="rq-circle">◎</div><span>1:1 環景</span></button>
+            <button class="rq-btn mint on" data-act="cycleCluster"><div class="rq-circle">▣</div><span>切儀表</span></button>
+          </div>
+          <div class="glass">${mediaHtml}${dockHtml}</div>
+          <div style="display:grid; grid-template-columns:1.08fr 0.92fr; gap:6px;">
+            <div class="glass" style="display:flex; flex-direction:column; gap:5px;">
+              <div style="display:flex; justify-content:space-around; text-align:center;">
+                <div><div style="font-size:15px; font-weight:800;">${S.tempL.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="l-">-</button><button class="hvac-step" data-ht="l+">+</button></div></div>
+                <div><div style="font-size:15px; font-weight:800;">${S.tempR.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="r-">-</button><button class="hvac-step" data-ht="r+">+</button></div></div>
+              </div>
+              <div style="display:flex; gap:3px;">
+                <button class="hvac-pill ${S.auto ? 'on' : ''}" data-hp="auto">AUTO</button>
+                <button class="hvac-pill ${S.ac ? 'on' : ''}" data-hp="ac">A/C</button>
+                <button class="hvac-pill ${S.recirc ? 'on' : ''}" data-hp="recirc">${S.recirc ? '內循' : '外循'}</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:5px; font-size:8.5px; color:#94a3b8;">
+                <span>風 ${S.fan}</span>
+                <input type="range" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; accent-color:#38bdf8;">
+              </div>
+            </div>
+            <div class="glass" style="display:flex; align-items:center; justify-content:space-around;">
+              <div style="font-size:9px; color:#34d399; font-weight:800; line-height:2.4;">38 psi<br>38 psi</div>
+              <img src="assets/cluster_n7_car_top_cutout.png" style="height:74px;">
+              <div style="font-size:9px; color:#34d399; font-weight:800; line-height:2.4;">38 psi<br>38 psi</div>
+            </div>
+          </div>
+        </div>`;
+    } else if (S.centerTheme === 'B') {
+      const h1 = hm[0], h2 = hm[1], m1 = hm[3], m2 = hm[4];
+      const tabContent = S.styleBTab === 0
+        ? `<div style="font-size:10px; font-weight:800; margin-top:6px;">前輪 38 / 38 psi</div><div style="font-size:9px; color:#94a3b8;">後輪 38 / 38 psi</div><div style="font-size:8.5px; color:#34d399; margin-top:4px;">四輪胎壓正常</div>`
+        : S.styleBTab === 1
+        ? `<div style="font-size:10px; font-weight:800; margin-top:6px;">${S.charging ? '充入 +10.8 kW' : '即時 +14.2 kW'}</div><div style="font-size:9px; color:#94a3b8;">高壓電池 386 V</div><div style="font-size:8.5px; color:#7dd3fc; margin-top:4px;">總里程 ${S.odo.toLocaleString()}</div>`
+        : `<div style="font-size:10px; font-weight:800; margin-top:6px;">RAM ${ramFree}G 可用</div><div style="font-size:9px; color:#94a3b8;">CPU ${cpu}% · 46°C</div><div style="font-size:8.5px; color:#34d399; margin-top:4px;">GT6 在線</div>`;
+      vp.innerHTML = `
+        <div class="theme-root" style="background:#0a111d;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div><div style="font-size:18px; font-weight:800;">Hello, 車主</div><span style="font-size:8.5px; background:#16253a; border:1px solid rgba(56,189,248,0.45); color:#93c5fd; padding:1.5px 7px; border-radius:6px;">LUXGEN n7 Pro</span></div>
+            <div style="text-align:right;">
+              <div style="font-size:10.5px; font-weight:800; background:#142134; padding:3px 9px; border-radius:99px; display:inline-block;">${S.soc}% · ${S.gear} 檔</div>
+              <div style="display:flex; gap:3px; margin-top:4px; justify-content:flex-end;">
+                <span class="status-pill ${S.sentryOn ? 'warn' : ''}" data-act="sentry" style="padding:1.5px 5px; font-size:8px;">● 哨兵</span>
+                <span class="status-pill sky" data-act="cycleCluster" style="padding:1.5px 5px; font-size:8px;">◎ 儀表</span>
+                <span class="status-pill ${S.engineCabin || S.engineAvas ? '' : 'sky'}" data-act="engineToggle" style="padding:1.5px 5px; font-size:8px;">♪ 聲浪</span>
+              </div>
+            </div>
+          </div>
+          <div class="hero-car-stage">
+            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 65%, ${glowColor}, transparent 72%);"></div>
+            <img src="assets/home_n7_car_front_34_cutout.png" alt="n7">
+          </div>
+          <div class="round-q-row cols6">
+            <button class="rq-btn ${S.lightMode > 0 ? 'on' : ''}" data-act="light"><div class="rq-circle" style="width:32px;height:32px;">☼</div><span>頭燈</span></button>
+            <button class="rq-btn on" data-act="drive"><div class="rq-circle" style="width:32px;height:32px;">◈</div><span>${DRIVE_NAMES[S.driveMode]}</span></button>
+            <button class="rq-btn ${S.doorOpen ? 'rose on' : ''}" data-act="lock"><div class="rq-circle" style="width:32px;height:32px;">🔒</div><span>${S.doorOpen ? '門未關' : '上鎖'}</span></button>
+            <button class="rq-btn ${S.surroundOpen ? 'on' : ''}" data-act="surround"><div class="rq-circle" style="width:32px;height:32px;">◎</div><span>環景</span></button>
+            <button class="rq-btn mint ${S.xiaonaDisabled ? 'on' : ''}" data-act="xiaona"><div class="rq-circle" style="width:32px;height:32px;">🔇</div><span>${S.xiaonaDisabled ? '小納關' : '小納開'}</span></button>
+            <button class="rq-btn" data-act="mark"><div class="rq-circle" style="width:32px;height:32px;">★</div><span>標記</span></button>
+          </div>
+          <div style="display:grid; grid-template-columns:0.95fr 1.05fr; gap:6px;">
+            <div class="glass" style="display:flex; flex-direction:column; justify-content:center; align-items:center;">
+              <div style="display:flex; gap:3px; font-size:24px; font-weight:900;">
+                <span style="background:#09101c; border:1px solid #334155; padding:4px 6px; border-radius:6px;">${h1}</span>
+                <span style="background:#09101c; border:1px solid #334155; padding:4px 6px; border-radius:6px;">${h2}</span>
+                <span style="color:#38bdf8;">:</span>
+                <span style="background:#09101c; border:1px solid #334155; padding:4px 6px; border-radius:6px;">${m1}</span>
+                <span style="background:#09101c; border:1px solid #334155; padding:4px 6px; border-radius:6px;">${m2}</span>
+              </div>
+              <div style="font-size:13px; font-weight:800; margin-top:8px;">車外 24.5°C</div>
+              <div style="font-size:8.5px; color:#64748b;">12月30日 · 儀表同步</div>
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px;">
+              <div class="glass" style="padding:7px;">${mediaHtml}</div>
+              <div class="glass" style="padding:7px 9px; display:flex; justify-content:space-between; align-items:center;">
+                <div><div style="font-size:17px; font-weight:800;">${S.soc}%</div><div style="font-size:10px; color:#7dd3fc; font-weight:800;">${rangeKm} km</div><div style="font-size:8px; color:#64748b;">總里程 ${S.odo.toLocaleString()}</div></div>
+                <div style="font-size:10px; color:#34d399; font-weight:800; border:3px solid #22d3ee; border-bottom:none; border-radius:40px 40px 0 0; width:54px; height:30px; display:flex; align-items:flex-end; justify-content:center; padding-bottom:2px;">${S.soc}%</div>
+              </div>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+            <div class="glass" style="padding:7px; display:flex; flex-direction:column; justify-content:space-between;">
+              <div>
+                <div style="display:flex; gap:2px;">
+                  ${['胎壓', '能耗', '系統'].map((t, i) => `<button class="hvac-pill ${S.styleBTab === i ? 'on' : ''}" data-btab="${i}" style="font-size:8px; padding:2px;">${t}</button>`).join('')}
+                </div>
+                ${tabContent}
+              </div>
+              <button class="demo-btn active" data-act="freeRam" style="font-size:9px; padding:4px; margin-top:5px; width:100%;">釋放記憶體</button>
+            </div>
+            <div class="glass" style="padding:7px; display:flex; flex-direction:column; justify-content:space-between;">
+              <div style="display:flex; gap:2px;">
+                <button class="hvac-pill ${S.auto ? 'on' : ''}" data-hp="auto" style="font-size:7.5px;">Auto</button>
+                <button class="hvac-pill ${S.ac ? 'on' : ''}" data-hp="ac" style="font-size:7.5px;">A/C</button>
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; margin:6px 0;">
+                <button class="hvac-step" data-ht="l-">-</button>
+                <strong style="font-size:15px;">${S.tempL.toFixed(1)}°</strong>
+                <button class="hvac-step" data-ht="l+">+</button>
+              </div>
+              <input type="range" min="0" max="9" value="${S.fan}" data-act="fan" style="width:100%; accent-color:#38bdf8;">
+            </div>
+            <div class="glass" style="padding:6px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
+              <button class="demo-btn" data-app="maps" style="font-size:9px; padding:6px 4px; border-radius:8px;">🗺 Maps Car</button>
+              <button class="demo-btn" data-app="music" style="font-size:9px; padding:6px 4px; border-radius:8px;">🎵 Apple Music</button>
+              <button class="demo-btn danger ${S.sentryOn ? 'active' : ''}" data-act="sentry" style="font-size:9px; padding:6px 4px; border-radius:8px;">👁 哨兵：${S.sentryOn ? '偵測中' : '待機'}</button>
+            </div>
+          </div>
+        </div>`;
+    } else if (S.centerTheme === 'C') {
+      vp.innerHTML = `
+        <div class="theme-root" style="padding:0; gap:0; background:#0a101a;">
+          <div style="position:relative; flex:0.54; background:#0d1b2c; overflow:hidden;">
+            <svg viewBox="0 0 360 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style="display:block;">
+              <rect width="360" height="300" fill="#0d1b2c"/>
+              <g stroke="#1b2d45" stroke-width="2.2"><path d="M55,0 L85,300"/><path d="M150,0 L165,300"/><path d="M248,0 L225,300"/><path d="M0,90 L360,104"/><path d="M0,185 L360,175"/></g>
+              <path d="M168,300 L168,176 Q168,140 202,120 L292,66 L345,0" fill="none" stroke="#1d4ed8" stroke-width="11"/>
+              <path d="M168,300 L168,176 Q168,140 202,120 L292,66 L345,0" fill="none" stroke="#38bdf8" stroke-width="6"/>
+              <polygon points="168,162 178,184 168,178 158,184" fill="#38bdf8" stroke="#fff" stroke-width="1.5"/>
+            </svg>
+            <div style="position:absolute; top:10px; left:10px; background:rgba(15,23,42,0.88); border:1px solid rgba(148,163,184,0.35); border-radius:99px; padding:4px 12px; font-size:10px; color:#94a3b8;">🔍 搜尋目的地 · Maps Car</div>
+            <div style="position:absolute; top:10px; right:10px; background:rgba(15,23,42,0.88); border:1px solid rgba(100,116,139,0.45); border-radius:12px; padding:5px; display:flex; flex-direction:column; gap:5px;">
+              ${APPS.slice(0, 5).map(a => `<button data-app="${a.id}" style="width:26px; height:26px; border-radius:7px; background:#1e293b; border:none; color:${a.color}; font-size:12px; cursor:pointer;">${a.icon}</button>`).join('')}
+            </div>
+            <div style="position:absolute; left:10px; bottom:12px; display:flex; flex-direction:column; gap:5px;">
+              <span class="status-pill ${S.aegisAlert ? 'warn' : ''}" data-act="aegis">● ${S.aegisAlert ? '⚠ 固定測速 70' : '神盾運行中'}</span>
+              <button class="demo-btn active" data-app="maps" style="font-size:10px; padding:4px 10px;">🔍 展開完整 Maps Car</button>
+            </div>
+          </div>
+          <div style="flex:0.46; background:#111824; border-top:1px solid rgba(148,163,184,0.32); border-radius:16px 16px 0 0; margin-top:-8px; padding:8px 10px; display:flex; flex-direction:column; justify-content:space-between; gap:6px; position:relative; z-index:2;">
+            <div style="width:36px; height:3.5px; border-radius:99px; background:#475569; margin:0 auto;"></div>
+            <div style="display:grid; grid-template-columns:0.95fr 1.05fr; gap:6px;">
+              <div class="glass" style="display:flex; align-items:center; gap:7px; padding:6px;">
+                <img src="assets/cluster_n7_car_top_cutout.png" style="height:64px;">
+                <div>
+                  <div style="font-size:12px; font-weight:800;">${S.soc}% · ${rangeKm} km</div>
+                  <div style="font-size:9px; color:#94a3b8; margin-top:2px;">38/38/38/38 psi</div>
+                  <div style="font-size:8.5px; color:#64748b;">總里程 ${S.odo.toLocaleString()}</div>
+                </div>
+              </div>
+              <div class="glass" style="display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:6px;">
+                <button class="hvac-pill ${S.lightMode > 0 ? 'on' : ''}" data-act="light">☼ ${LIGHT_NAMES[S.lightMode]}</button>
+                <button class="hvac-pill ${S.surroundOpen ? 'on' : ''}" data-act="surround">◎ 1:1 環景</button>
+                <button class="hvac-pill on" data-act="cycleCluster">▣ 切儀表</button>
+                <button class="hvac-pill ${S.doorLocked ? '' : 'on'}" data-act="lock">🔒 ${S.doorLocked ? '已上鎖' : '未上鎖'}</button>
+              </div>
+            </div>
+            <div class="glass" style="padding:7px 9px;">${mediaHtml}</div>
+            <div class="glass" style="padding:6px 9px; display:flex; justify-content:space-between; align-items:center;">
+              <div style="display:flex; align-items:center; gap:4px;"><button class="hvac-step" data-ht="l-">-</button><strong>${S.tempL.toFixed(1)}°</strong><button class="hvac-step" data-ht="l+">+</button></div>
+              <div style="display:flex; gap:3px;"><button class="hvac-pill ${S.auto ? 'on' : ''}" data-hp="auto">Auto</button><button class="hvac-pill ${S.ac ? 'on' : ''}" data-hp="ac">A/C</button></div>
+              <div style="display:flex; align-items:center; gap:4px;"><button class="hvac-step" data-ht="r-">-</button><strong>${S.tempR.toFixed(1)}°</strong><button class="hvac-step" data-ht="r+">+</button></div>
+            </div>
+          </div>
+        </div>`;
+    } else {
+      // STYLE D: 賽博跑格座艙
+      const dCol = DRIVE_COLORS[S.driveMode];
+      vp.innerHTML = `
+        <div class="theme-root" style="background:#070b12;">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div><div style="font-size:12px; font-weight:900; letter-spacing:0.16em;">LUXGEN n7 PRO</div><div style="font-size:8.5px; color:#64748b;">總里程 ${S.odo.toLocaleString()} km</div></div>
+            <div style="font-size:10.5px; font-weight:700; color:#cbd5e1;">${hm} · 24.5°C</div>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
+            ${DRIVE_NAMES.map((n, i) => `<button data-dmode="${i}" style="padding:6px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; background:${S.driveMode === i ? DRIVE_COLORS[i] + '38' : '#131b28'}; border:1.4px solid ${S.driveMode === i ? DRIVE_COLORS[i] : 'rgba(100,116,139,0.35)'}; color:${S.driveMode === i ? '#fff' : '#94a3b8'};">${n}</button>`).join('')}
+          </div>
+          <div class="hero-car-stage" style="min-height:130px;">
+            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 72%, ${dCol}44, transparent 72%);"></div>
+            <div style="position:absolute; left:8px; top:4px; width:68px; height:68px; border-radius:50%; border:4px solid #38bdf8; background:rgba(7,11,18,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
+              <strong style="font-size:14px;">${S.soc}%</strong><span style="font-size:8.5px; color:#7dd3fc;">${rangeKm} km</span>
+            </div>
+            <div style="position:absolute; right:8px; top:4px; width:68px; height:68px; border-radius:50%; border:4px solid ${dCol}; background:rgba(7,11,18,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
+              <strong style="font-size:13px;">48°C</strong><span style="font-size:8px; color:#fda4af;">${S.sentryOn ? '哨兵開' : '待命'}</span>
+            </div>
+            <img src="assets/home_n7_car_front_34_cutout.png" alt="n7" style="margin-top:26px;">
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:5px;">
+            <button class="hvac-pill ${S.engineCabin ? 'on' : ''}" data-act="engineCabin" style="padding:7px 4px; ${S.engineCabin ? 'border-color:#ef4444; background:rgba(239,68,68,0.22); color:#fecaca;' : ''}">♪ 車內聲浪</button>
+            <button class="hvac-pill ${S.engineAvas ? 'on' : ''}" data-act="engineAvas" style="padding:7px 4px; ${S.engineAvas ? 'border-color:#ef4444; background:rgba(239,68,68,0.22); color:#fecaca;' : ''}">📢 車外聲浪</button>
+            <button class="hvac-pill ${S.lightMode > 0 ? 'on' : ''}" data-act="light" style="padding:7px 4px;">☼ ${LIGHT_NAMES[S.lightMode]}</button>
+            <button class="hvac-pill ${S.surroundOpen ? 'on' : ''}" data-act="surround" style="padding:7px 4px;">◎ 1:1 環景</button>
+            <button class="hvac-pill on" data-act="cycleCluster" style="padding:7px 4px;">▣ 切儀表</button>
+            <button class="hvac-pill ${S.doorLocked ? '' : 'on'}" data-act="lock" style="padding:7px 4px;">🔒 ${S.doorLocked ? '已上鎖' : '未上鎖'}</button>
+          </div>
+          <div class="glass" style="border-color:${dCol}66;">${mediaHtml}${dockHtml}</div>
+          <div style="display:grid; grid-template-columns:1.15fr 0.85fr; gap:6px;">
+            <div class="glass" style="border-color:rgba(56,189,248,0.45); display:flex; align-items:center; justify-content:space-around; padding:6px 4px;">
+              <div style="text-align:center;"><div style="width:46px; height:46px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="l+"><span style="font-size:6.5px; color:#94a3b8;">DRIVER</span><strong style="font-size:11px;">${S.tempL.toFixed(1)}°</strong></div></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:3px;">
+                <button class="hvac-step" data-act="fanUp">+</button>
+                <span style="font-size:9px; color:#7dd3fc; font-weight:800;">風 ${S.fan}</span>
+                <button class="hvac-step" data-act="fanDn">-</button>
+              </div>
+              <div style="text-align:center;"><div style="width:46px; height:46px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="r+"><span style="font-size:6px; color:#94a3b8;">PASS</span><strong style="font-size:11px;">${S.tempR.toFixed(1)}°</strong></div></div>
+            </div>
+            <div class="glass" style="border-color:rgba(56,189,248,0.45); display:flex; align-items:center; justify-content:space-around;">
+              <div style="font-size:9px; color:#38bdf8; font-weight:800; line-height:2.4;">38<br>38</div>
+              <img src="assets/cluster_n7_car_top_cutout.png" style="height:64px;">
+              <div style="font-size:9px; color:#38bdf8; font-weight:800; line-height:2.4;">38<br>38</div>
+            </div>
+          </div>
+        </div>`;
+    }
+    bindCenterViewportEvents();
+  }
+
+  function bindCenterViewportEvents() {
+    const vp = document.getElementById('centerViewport');
+    vp.querySelectorAll('[data-act]').forEach(el => {
+      const act = el.dataset.act;
+      if (act === 'fan') {
+        el.oninput = () => { S.fan = Number(el.value); updateBottomBar(); };
+        return;
+      }
+      el.onclick = () => runAction(act);
+    });
+    vp.querySelectorAll('[data-ht]').forEach(el => {
+      el.onclick = () => {
+        const k = el.dataset.ht;
+        if (k === 'l+') S.tempL = Math.min(32, S.tempL + 0.5);
+        if (k === 'l-') S.tempL = Math.max(16, S.tempL - 0.5);
+        if (k === 'r+') S.tempR = Math.min(32, S.tempR + 0.5);
+        if (k === 'r-') S.tempR = Math.max(16, S.tempR - 0.5);
+        updateBottomBar(); renderCenterTheme();
+      };
+    });
+    vp.querySelectorAll('[data-hp]').forEach(el => {
+      el.onclick = () => {
+        const k = el.dataset.hp;
+        S[k] = !S[k];
+        updateBottomBar(); renderCenterTheme();
+      };
+    });
+    vp.querySelectorAll('[data-btab]').forEach(el => {
+      el.onclick = () => { S.styleBTab = Number(el.dataset.btab); renderCenterTheme(); };
+    });
+    vp.querySelectorAll('[data-dmode]').forEach(el => {
+      el.onclick = () => {
+        S.driveMode = Number(el.dataset.dmode);
+        toast(`駕駛模式切換為：${DRIVE_NAMES[S.driveMode]}`);
+        renderCenterTheme();
+      };
+    });
+    vp.querySelectorAll('[data-app]').forEach(el => {
+      el.onclick = () => openFloatingApp(el.dataset.app);
+    });
+  }
+
+  // ==================== SHARED ACTIONS ====================
+  function runAction(act) {
+    if (act === 'light') {
+      S.lightMode = (S.lightMode + 1) % 4;
+      toast(`車燈切換：${LIGHT_NAMES[S.lightMode]}`);
+    } else if (act === 'drive') {
+      S.driveMode = (S.driveMode + 1) % 3;
+      toast(`駕駛模式：${DRIVE_NAMES[S.driveMode]}`);
+    } else if (act === 'lock') {
+      S.doorLocked = !S.doorLocked;
+      if (S.lockSoundOn && !S.ready && S.gear === 'P') {
+        window.N7Audio.playLockSound(S.doorLocked, S.lockNightMode);
+      }
+      toast(S.doorLocked ? '🔒 車門已上鎖（播放內建鎖車音效）' : '🔓 車門已解鎖（播放內建解鎖音效）');
+    } else if (act === 'door') {
+      S.doorOpen = !S.doorOpen;
+      toast(S.doorOpen ? '🚪 模擬駕駛座車門開啟（儀表與中控同步警示）' : '🚪 四門全閉');
+    } else if (act === 'surround') {
+      if (S.surroundOpen) closeSurround();
+      else openSurround(S.gear === 'R' ? 'rear' : 'front', 0);
+    } else if (act === 'cycleCluster') {
+      const modes = ['fullmap', 'map_around', 'split', 'racing', 'around_full'];
+      const labels = ['① 全螢幕地圖', '①-B 地圖＋周圍車輛', '② 置中雙欄', '③ 純油雙指針賽車', '滿版 3D 周圍車輛'];
+      const idx = (modes.indexOf(S.clusterMode) + 1) % modes.length;
+      setClusterMode(modes[idx]);
+      toast(`12.3" 儀表切換：${labels[idx]}`);
+    } else if (act === 'prev') {
+      S.trackIdx = (S.trackIdx - 1 + TRACKS.length) % TRACKS.length;
+      S.trackProg = 0.05;
+      toast(`⏮ 上一首：${TRACKS[S.trackIdx].title}（${TRACKS[S.trackIdx].app}）`);
+    } else if (act === 'next') {
+      S.trackIdx = (S.trackIdx + 1) % TRACKS.length;
+      S.trackProg = 0.05;
+      toast(`⏭ 下一首：${TRACKS[S.trackIdx].title}（${TRACKS[S.trackIdx].app}）`);
+    } else if (act === 'play') {
+      S.playing = !S.playing;
+      toast(S.playing ? `▶ 繼續播放：${TRACKS[S.trackIdx].title}` : '⏸ 已暫停音樂');
+    } else if (act === 'sentry') {
+      toggleSentry();
+    } else if (act === 'aegis') {
+      toggleAegis();
+    } else if (act === 'xiaona') {
+      S.xiaonaDisabled = !S.xiaonaDisabled;
+      updateSystemStrip();
+      toast(S.xiaonaDisabled ? '已停用「小納」：省 ~20% CPU 與 600 MB 記憶體' : '已恢復原廠「小納」語音');
+    } else if (act === 'freeRam') {
+      S.extraRamFreed = 0.45;
+      updateSystemStrip();
+      toast('🧹 已釋放 450 MB 記憶體（自動保留神盾測速不被誤殺）');
+    } else if (act === 'mark') {
+      toast('★ 已標記目前周圍車輛並保留前後 3 段環景錄影備查');
+    } else if (act === 'engineCabin') {
+      S.engineCabin = !S.engineCabin;
+      toast(`車內超跑聲浪（${window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx].name}）：${S.engineCabin ? '開啟' : '關閉'}`);
+    } else if (act === 'engineAvas') {
+      S.engineAvas = !S.engineAvas;
+      toast(`車外 AVAS 超跑聲浪（延遲 0.17s）：${S.engineAvas ? '開啟' : '關閉'}`);
+    } else if (act === 'engineToggle') {
+      const next = !(S.engineCabin || S.engineAvas);
+      S.engineCabin = next; S.engineAvas = next;
+      toast(`超跑聲浪（${window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx].name}）：${next ? '車內＋車外開啟（按住加速聽聲浪！）' : '關閉'}`);
+    } else if (act === 'fanUp') {
+      S.fan = Math.min(9, S.fan + 1); updateBottomBar();
+    } else if (act === 'fanDn') {
+      S.fan = Math.max(0, S.fan - 1); updateBottomBar();
+    }
+    renderCenterTheme();
+    if (document.getElementById('n7PanelOverlay').classList.contains('show')) renderN7Panel();
+  }
+
+  function setClusterMode(m) {
+    S.clusterMode = m;
+    document.querySelectorAll('#clusterModeTabs .c-tab').forEach(b => {
+      b.classList.toggle('on', b.dataset.cmode === m);
+    });
+  }
+
+  function toggleSentry() {
+    S.sentryOn = !S.sentryOn;
+    const btn = document.getElementById('btnSentryTop');
+    btn.textContent = `👁 哨兵：${S.sentryOn ? '開' : '關'}`;
+    btn.classList.toggle('danger', S.sentryOn);
+    btn.classList.toggle('active', S.sentryOn);
+    toast(S.sentryOn ? (S.gear === 'P' ? `四鏡頭哨兵已啟動：12.3" 儀表切換為哨兵樣式 ${S.sentryStyle}` : '四鏡頭哨兵已預約：切入 P 檔自動點亮哨兵儀表') : '四鏡頭哨兵已關閉');
+    renderCenterTheme();
+  }
+
+  function toggleAegis() {
+    S.aegisAlert = !S.aegisAlert;
+    S.aegisDist = 260;
+    document.getElementById('btnAegisDemo').classList.toggle('active', S.aegisAlert);
+    if (S.aegisAlert) {
+      window.N7Audio.playAegisBeep();
+      toast('🚨 模擬前方 260m 固定測速（速限 70）：超速時儀表卡片紅閃警告！');
+    }
+    renderCenterTheme();
+  }
+
+  // ==================== FLOATING MULTI-WINDOW APPS (MAX 3 WINDOWS) ====================
+  function openFloatingApp(appId) {
+    document.getElementById('appDrawerOverlay').classList.remove('show');
+    const app = APPS.find(a => a.id === appId);
+    if (!app) return;
+    if (!S.openWindows.includes(appId)) {
+      if (S.openWindows.length >= 3) S.openWindows.shift();
+      S.openWindows.push(appId);
+    }
+    S.activeWindowIdx = S.openWindows.indexOf(appId);
+    renderFloatingApp();
+    toast(`以浮動視窗開啟 ${app.label}（目前共 ${S.openWindows.length} / 3 個視窗）`);
+  }
+
+  function renderFloatingApp() {
+    const box = document.getElementById('floatApp');
+    if (S.activeWindowIdx < 0 || !S.openWindows[S.activeWindowIdx]) {
+      box.classList.remove('show');
+      return;
+    }
+    const app = APPS.find(a => a.id === S.openWindows[S.activeWindowIdx]);
+    box.classList.add('show');
+    document.getElementById('floatAppTitle').textContent = `${app.icon} ${app.label}（視窗 ${S.activeWindowIdx + 1}/${S.openWindows.length}）`;
+    document.getElementById('floatAppBody').innerHTML = `
+      <div>
+        <div style="font-size:15px; font-weight:900; color:${app.color}; margin-bottom:6px;">${app.icon} ${app.label} 運行中</div>
+        <p style="font-size:11px; color:#cbd5e1; line-height:1.55;">${app.desc}</p>
+      </div>
+      <div style="background:#112038; border-radius:10px; padding:10px; font-size:10px; color:#7dd3fc;">
+        ● 支援同時開啟最多 3 個浮動視窗，點右上角「切換視窗」可一鍵在 ${S.openWindows.map(id => APPS.find(x => x.id === id).label.split(' ')[0]).join(' / ')} 間切換！
+      </div>`;
+  }
+
+  // ==================== n7 PRO 6-CATEGORY CONTROL PANEL ====================
+  function renderN7Panel() {
+    document.querySelectorAll('#panelCatTabs .cat-pill').forEach(b => {
+      b.classList.toggle('on', b.dataset.cat === S.activePanelCat);
+    });
+    const list = document.getElementById('panelList');
+    const row = (title, sub, btnTxt, on, id, cls = '') => `
+      <div class="p-row">
+        <div><div class="pr-t">${title}</div><div class="pr-s">${sub}</div></div>
+        <button class="p-toggle ${cls} ${on ? 'on' : ''}" data-pid="${id}">${btnTxt}</button>
+      </div>`;
+
+    if (S.activePanelCat === 'cam') {
+      list.innerHTML =
+        row('1:1 環景浮動座艙', '6×9m 純平直鳥瞰＋前後動態導引線，R→D 自動續顯 5 秒', S.surroundOpen ? '開啟中' : '開啟', S.surroundOpen, 'p_surr') +
+        row('儀表「長條後畫面」', '170° 電子後視鏡＋四段大燈防眩（P/N/D 可用）', S.stripRearOn ? '開啟' : '關閉', S.stripRearOn, 'p_rear') +
+        row('儀表「窄巷前畫面」', '雙側前輪＋橘色車寬線（D 檔 <20 km/h 自動彈出）', S.stripAheadOn ? '開啟' : '關閉', S.stripAheadOn, 'p_ahead') +
+        row('AI 3D 周圍車輛（滿版儀表）', 'Hexagon DSP 14.3ms 加速 · 彎道同步 3D 車流', S.clusterMode === 'around_full' ? '滿版開' : '切換', S.clusterMode === 'around_full', 'p_aroundFull');
+    } else if (S.activePanelCat === 'screen') {
+      list.innerHTML =
+        row('12.3" 儀表駕駛樣式', '在 全螢幕地圖 / 地圖+周圍 / 置中雙欄 / 賽車雙指針 間切換', '切換樣式', true, 'p_cstyle') +
+        row('儀表實車車體樣式', `目前：${S.carStyle === 2 ? '樣式 2（5 座俯視）' : '樣式 3（高角度立體車尾）'}`, `樣式 ${S.carStyle}`, true, 'p_carstyle') +
+        row('哨兵儀表專屬樣式（A–D）', `目前：樣式 ${S.sentryStyle}（P 檔開哨兵自動點亮）`, `樣式 ${S.sentryStyle}`, S.sentryOn, 'p_sstyle') +
+        row('雙螢幕開機迎賓特效', `目前：${WELCOME_ANIMS[S.welcomeAnimIdx].name} ＋ ${WELCOME_ANIMS[S.welcomeAnimIdx].sound}`, '▶ 預覽', true, 'p_welcome', 'mint');
+    } else if (S.activePanelCat === 'audio') {
+      const sp = window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx];
+      list.innerHTML =
+        row('車內超跑模擬聲浪（48kHz）', `${sp.name}（${sp.desc}）· 按住「⚡加速」試聽`, S.engineCabin ? '開啟' : '關閉', S.engineCabin, 'p_ecab') +
+        row('車外 AVAS 超跑聲浪', `延遲 ${S.lockSoundAppOff ? '0.17 秒' : '1.05 秒（建議停用 LockSound）'}`, S.engineAvas ? '開啟' : '關閉', S.engineAvas, 'p_eavas') +
+        row('切換 6 款超跑車型', `目前第 ${S.supercarIdx + 1}/6 款：${sp.name}`, '換車型', true, 'p_spnext', 'mint') +
+        row('車外大聲公＆台灣真人語音', '全檔位皆可播放、換檔不中斷（點右側立即播報）', '📢 試播', true, 'p_avasSpeak') +
+        row('內建鎖車音效（免裝 LockSound）', `夜間降低音量：${S.lockNightMode ? '開' : '關'} · 支援上鎖／解鎖試聽`, '▶ 試聽', S.lockSoundOn, 'p_lockTest');
+    } else if (S.activePanelCat === 'sentry') {
+      list.innerHTML =
+        row('GT6 四鏡頭哨兵偵測', 'P 檔四魚眼 15–120cm 靠近＆三鏡碰撞偵測（免停 360）', S.sentryOn ? '偵測中' : '待機', S.sentryOn, 'p_sentry') +
+        row('神盾測速照相警報模擬', '入 D 檔自動背景啟動並隱藏小圈圈，超速紅卡強提醒', S.aegisAlert ? '警報中' : '模擬', S.aegisAlert, 'p_aegis');
+    } else if (S.activePanelCat === 'keys') {
+      list.innerHTML =
+        row('原廠語音「小納」減負開關', '停用立即省 ~20% CPU 與 600 MB 記憶體（OTA 前可恢復）', S.xiaonaDisabled ? '已停用' : '使用中', S.xiaonaDisabled, 'p_xiaona', 'mint') +
+        row('方向盤 TRIP / ★ 自訂鍵', 'TRIP：單切儀表/雙環景/長後鏡 · ★：單原廠/雙哨兵/長聲浪', '已啟用', true, 'p_keyhint') +
+        row('方向盤左右鍵串流切歌', 'Apple Music / Spotify / YT Music 短按切歌，長按原廠', '已啟用', true, 'p_skipTest');
+    } else {
+      list.innerHTML =
+        row('停用「儀表投影設定」', '省 ~10% CPU，由 n7 Pro 接手巡檢並自動防反彈', S.projDisabled ? '已停用' : '使用中', S.projDisabled, 'p_proj', 'mint') +
+        row('停用外部 LockSound', '省 單核 15%（整體 2%）CPU / 18MB RAM，聲浪降為 0.17s', S.lockSoundAppOff ? '已停用' : '使用中', S.lockSoundAppOff, 'p_lockoff', 'mint') +
+        row('一鍵釋放記憶體', '清理背景導航與快取，同時保護神盾測速不中斷', '釋放', true, 'p_freeram') +
+        row('HA / Apple HomeKit 即時門鎖', 'ECDH 公鑰配對＋單次簽章（限 P 檔安全開關鎖）', '已配對', true, 'p_haLock', 'mint');
+    }
+
+    list.querySelectorAll('[data-pid]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.pid;
+        if (id === 'p_surr') { document.getElementById('n7PanelOverlay').classList.remove('show'); runAction('surround'); }
+        else if (id === 'p_rear') { S.stripRearOn = !S.stripRearOn; toast(`儀表長條後畫面：${S.stripRearOn ? '開啟' : '關閉'}`); }
+        else if (id === 'p_ahead') { S.stripAheadOn = !S.stripAheadOn; toast(`儀表窄巷前畫面：${S.stripAheadOn ? '開啟（D 檔 <20 km/h 自動顯示）' : '關閉'}`); }
+        else if (id === 'p_aroundFull') { setClusterMode(S.clusterMode === 'around_full' ? 'fullmap' : 'around_full'); }
+        else if (id === 'p_cstyle') { runAction('cycleCluster'); }
+        else if (id === 'p_carstyle') { S.carStyle = S.carStyle === 2 ? 3 : 2; toast(`儀表車體切換為：樣式 ${S.carStyle}`); }
+        else if (id === 'p_sstyle') {
+          const arr = ['A', 'B', 'C', 'D'];
+          S.sentryStyle = arr[(arr.indexOf(S.sentryStyle) + 1) % 4];
+          toast(`哨兵儀表切換為：樣式 ${S.sentryStyle}`);
+        }
+        else if (id === 'p_welcome') {
+          S.welcomeAnimIdx = (S.welcomeAnimIdx + 1) % WELCOME_ANIMS.length;
+          document.getElementById('n7PanelOverlay').classList.remove('show');
+          playWelcomeAnimation();
+        }
+        else if (id === 'p_ecab') { runAction('engineCabin'); }
+        else if (id === 'p_eavas') { runAction('engineAvas'); }
+        else if (id === 'p_spnext') {
+          S.supercarIdx = (S.supercarIdx + 1) % 6;
+          const sp = window.N7Audio.setPreset(S.supercarIdx, S.engineCabin, S.engineAvas);
+          toast(`超跑聲浪切換為：${sp.name}（${sp.desc}）`);
+        }
+        else if (id === 'p_avasSpeak') { triggerAvasBroadcast(); }
+        else if (id === 'p_lockTest') { window.N7Audio.playLockSound(true, false); toast('▶ 已透過車外 AVAS 試聽上鎖音效'); }
+        else if (id === 'p_sentry') { toggleSentry(); }
+        else if (id === 'p_aegis') { toggleAegis(); }
+        else if (id === 'p_xiaona') { runAction('xiaona'); }
+        else if (id === 'p_keyhint') { toast('請直接點擊左側方向盤上的 TRIP 與 ★ 星星鍵體驗！'); }
+        else if (id === 'p_skipTest') { runAction('next'); }
+        else if (id === 'p_proj') { S.projDisabled = !S.projDisabled; updateSystemStrip(); toast(S.projDisabled ? '已停用儀表投影設定（省 ~10% CPU）' : '已恢復儀表投影設定'); }
+        else if (id === 'p_lockoff') { S.lockSoundAppOff = !S.lockSoundAppOff; updateSystemStrip(); toast(S.lockSoundAppOff ? '已停用外部 LockSound（省 單核 15% CPU / 18MB，延遲降至 0.17s）' : '已恢復外部 LockSound'); }
+        else if (id === 'p_freeram') { runAction('freeRam'); }
+        else if (id === 'p_haLock') {
+          if (S.gear !== 'P') toast('⚠ 安全保護：HA / HomeKit 即時門鎖僅限 P 檔操作');
+          else runAction('lock');
+        }
+        renderN7Panel();
+        renderCenterTheme();
+      };
+    });
+  }
+
+  function playWelcomeAnimation() {
+    const w = WELCOME_ANIMS[S.welcomeAnimIdx];
+    document.getElementById('welcomeTitle').textContent = 'LUXGEN n7 PRO';
+    document.getElementById('welcomeSub').textContent = `${w.name} · ${w.sound} 劇院立體聲`;
+    const c1 = document.getElementById('clusterWelcome');
+    const c2 = document.getElementById('centerWelcome');
+    c1.classList.remove('show'); c2.classList.remove('show');
+    void c1.offsetWidth;
+    c1.classList.add('show'); c2.classList.add('show');
+    window.N7Audio.playWelcome(w.sound);
+    toast(`✨ 雙螢幕同步迎賓：${w.name}（${w.sound}）`);
+    setTimeout(() => { c1.classList.remove('show'); c2.classList.remove('show'); }, 2650);
+  }
+
+  function triggerReadyEffect() {
+    S.ready = true;
+    window.N7Audio.playReadyChime();
+    const f1 = document.getElementById('clusterReadyFlash');
+    const f2 = document.getElementById('centerReadyFlash');
+    f1.classList.add('pulse'); f2.classList.add('pulse');
+    setTimeout(() => { f1.classList.remove('pulse'); f2.classList.remove('pulse'); }, 900);
+    toast('⚡ P 檔踩煞車：觸發雙螢幕 READY 起動光效與音效！');
+  }
+
+  function triggerAvasBroadcast() {
+    const phrases = [
+      '您好，車輛準備起步，請注意安全。',
+      '不好意思借過一下，謝謝您！',
+      'n7 Pro 車外廣播系統測試中，全檔位皆可使用。',
+    ];
+    const msg = phrases[Math.floor(Math.random() * phrases.length)];
+    window.N7Audio.speakAvas(msg);
+    toast(`📢 車外 AVAS 真人語音廣播（${S.gear} 檔不中斷）：「${msg}」`);
+  }
+
+  // ==================== MULTI-CLICK & LONG-PRESS STEERING WHEEL HANDLER ====================
+  function bindSmartButton(el, { onSingle, onDouble, onLong }) {
+    let downAt = 0, longTimer = null, clickTimer = null, longFired = false, clicks = 0;
+    const start = (e) => {
+      e.preventDefault();
+      downAt = Date.now();
+      longFired = false;
+      longTimer = setTimeout(() => {
+        longFired = true;
+        clicks = 0;
+        clearTimeout(clickTimer);
+        if (onLong) onLong();
+      }, 480);
+    };
+    const end = () => {
+      clearTimeout(longTimer);
+      if (longFired || !downAt) return;
+      downAt = 0;
+      clicks += 1;
+      if (onDouble) {
+        if (clicks === 2) {
+          clearTimeout(clickTimer);
+          clicks = 0;
+          onDouble();
+        } else {
+          clickTimer = setTimeout(() => {
+            clicks = 0;
+            if (onSingle) onSingle();
+          }, 240);
+        }
+      } else {
+        clicks = 0;
+        if (onSingle) onSingle();
+      }
+    };
+    el.addEventListener('pointerdown', start);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointerleave', () => clearTimeout(longTimer));
+  }
+
+  // ==================== WIRE UP ALL CONTROLS ====================
+  // Top demo bar
+  document.getElementById('btnWelcome').onclick = () => {
+    S.welcomeAnimIdx = (S.welcomeAnimIdx + 1) % WELCOME_ANIMS.length;
+    playWelcomeAnimation();
+  };
+  document.getElementById('btnSurroundTop').onclick = () => runAction('surround');
+  document.getElementById('btnAegisDemo').onclick = () => toggleAegis();
+  document.getElementById('btnChargeDemo').onclick = () => {
+    S.charging = !S.charging;
+    document.getElementById('btnChargeDemo').classList.toggle('active', S.charging);
+    toast(S.charging ? '⚡ 模擬接上充電槍：雙螢幕自動顯示充電功率與預估充完時間' : '⚡ 已拔除充電槍');
+    renderCenterTheme();
+  };
+  document.getElementById('btnDoorDemo').onclick = () => runAction('door');
+  document.getElementById('btnSentryTop').onclick = () => toggleSentry();
+  document.getElementById('btnAvasQuick').onclick = () => triggerAvasBroadcast();
+
+  // Cluster mode tabs
+  document.querySelectorAll('#clusterModeTabs .c-tab').forEach(b => {
+    b.onclick = () => setClusterMode(b.dataset.cmode);
+  });
+
+  // Steering wheel angle slider
+  const steerSlider = document.getElementById('steerSlider');
+  function setSteer(deg) {
+    S.steerDeg = deg;
+    steerSlider.value = deg;
+    document.getElementById('angleBadge').textContent = `${deg > 0 ? '+' : ''}${deg}°`;
+    document.getElementById('wheelRotator').style.transform = `rotate(${deg * 0.45}deg)`;
+  }
+  steerSlider.oninput = () => setSteer(Number(steerSlider.value));
+  document.getElementById('btnSteerReset').onclick = () => setSteer(0);
+
+  // Steering Wheel Physical Buttons
+  bindSmartButton(document.getElementById('swPrev'), {
+    onSingle: () => runAction('prev'),
+    onLong: () => toast('◄ 長按：完整保留原廠方向盤左鍵功能'),
+  });
+  bindSmartButton(document.getElementById('swNext'), {
+    onSingle: () => runAction('next'),
+    onLong: () => toast('► 長按：完整保留原廠方向盤右鍵功能'),
+  });
+  document.getElementById('swVolUp').onclick = () => { S.volume = Math.min(36, S.volume + 2); updateBottomBar(); toast(`🔊 純媒體音量：${S.volume} / 36`); };
+  document.getElementById('swVolDn').onclick = () => { S.volume = Math.max(0, S.volume - 2); updateBottomBar(); toast(`🔉 純媒體音量：${S.volume} / 36`); };
+  document.getElementById('swAcc').onclick = () => {
+    S.accMode = (S.accMode + 1) % 4;
+    document.getElementById('swAcc').classList.toggle('on', S.accMode > 0);
+    toast(`定速模式切換：${ACC_NAMES[S.accMode]}`);
+  };
+  document.getElementById('swLka').onclick = () => {
+    S.lkaOn = !S.lkaOn;
+    document.getElementById('swLka').classList.toggle('on', S.lkaOn);
+    toast(`車道置中輔助：${S.lkaOn ? '開啟' : '關閉'}`);
+  };
+  bindSmartButton(document.getElementById('swTrip'), {
+    onSingle: () => runAction('cycleCluster'),
+    onDouble: () => runAction('surround'),
+    onLong: () => { S.stripRearOn = !S.stripRearOn; toast(`TRIP 長按：儀表長條後畫面 ${S.stripRearOn ? '開啟' : '關閉'}`); },
+  });
+  bindSmartButton(document.getElementById('swStar'), {
+    onSingle: () => {
+      S.centerTheme = S.centerTheme === 'OEM' ? 'A' : 'OEM';
+      renderCenterTheme();
+      toast(S.centerTheme === 'OEM' ? '★ 單擊：一鍵切回原廠桌面' : '★ 單擊：一鍵喚回 n7 Pro 客製中控');
+    },
+    onDouble: () => toggleSentry(),
+    onLong: () => runAction('engineToggle'),
+  });
+  document.getElementById('swVoice').onclick = () => {
+    if (S.xiaonaDisabled) toast('🔇 「小納」已停用（常駐省 20% CPU / 600 MB RAM），可於 n7 Pro 恢復');
+    else toast('🎙 原廠語音「小納」已喚醒：請說出指令…');
+  };
+
+  // Gear Row & Turn Signal Row
+  document.querySelectorAll('#gearRow .gear-btn').forEach(b => {
+    b.onclick = () => setGear(b.dataset.gear);
+  });
+  document.querySelectorAll('#turnRow .turn-btn').forEach(b => {
+    b.onclick = () => {
+      S.turn = b.dataset.turn;
+      document.querySelectorAll('#turnRow .turn-btn').forEach(x => x.classList.toggle('on', x.dataset.turn === S.turn));
+      if (S.turn !== '0') toast(`${S.turn === 'L' ? '◄ 左' : '► 右'}方向燈開啟：儀表即時顯影 USB 盲點側鏡頭（BVM）`);
+    };
+  });
+
+  // Pedals & Speed Slider
+  const speedSlider = document.getElementById('speedSlider');
+  let accelHeld = false, brakeHeld = false;
+  const btnAccel = document.getElementById('btnAccel');
+  const btnBrake = document.getElementById('btnBrake');
+  btnAccel.addEventListener('pointerdown', () => {
+    if (S.gear === 'P') { setGear('D'); }
+    S.ready = true; accelHeld = true; btnAccel.classList.add('held');
+  });
+  const releaseAccel = () => { accelHeld = false; btnAccel.classList.remove('held'); };
+  btnAccel.addEventListener('pointerup', releaseAccel);
+  btnAccel.addEventListener('pointerleave', releaseAccel);
+
+  btnBrake.addEventListener('pointerdown', () => {
+    brakeHeld = true; S.braking = true; btnBrake.classList.add('held');
+    if (S.gear === 'P') triggerReadyEffect();
+  });
+  const releaseBrake = () => { brakeHeld = false; S.braking = false; btnBrake.classList.remove('held'); };
+  btnBrake.addEventListener('pointerup', releaseBrake);
+  btnBrake.addEventListener('pointerleave', releaseBrake);
+
+  speedSlider.oninput = () => {
+    S.speed = Number(speedSlider.value);
+    if (S.speed > 0 && S.gear === 'P') setGear('D');
+    if (S.speed > 0) S.ready = true;
+    document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+  };
+
+  // Center Console Top Bar, Overlays & Bottom Bar
+  document.querySelectorAll('#themeSwitcher .sw-mode').forEach(b => {
+    b.onclick = () => { S.centerTheme = b.dataset.theme; renderCenterTheme(); };
+  });
+  document.getElementById('btnAppDrawer').onclick = () => {
+    document.getElementById('n7PanelOverlay').classList.remove('show');
+    document.getElementById('appDrawerOverlay').classList.toggle('show');
+  };
+  document.getElementById('btnCloseDrawer').onclick = () => document.getElementById('appDrawerOverlay').classList.remove('show');
+  document.getElementById('btnN7Panel').onclick = () => {
+    document.getElementById('appDrawerOverlay').classList.remove('show');
+    document.getElementById('n7PanelOverlay').classList.toggle('show');
+    renderN7Panel();
+  };
+  document.getElementById('floatBall').onclick = () => {
+    document.getElementById('n7PanelOverlay').classList.toggle('show');
+    renderN7Panel();
+  };
+  document.getElementById('btnClosePanel').onclick = () => document.getElementById('n7PanelOverlay').classList.remove('show');
+  document.querySelectorAll('#panelCatTabs .cat-pill').forEach(b => {
+    b.onclick = () => { S.activePanelCat = b.dataset.cat; renderN7Panel(); };
+  });
+  document.getElementById('tbTbox').onclick = () => toast('● T-Box 狀態正常（原廠熱點與區網橋接連線中）');
+  document.getElementById('tbWifi').onclick = () => toast('● 車機 Wi-Fi 連線中（可於此切換 T-Box Wi-Fi 網路）');
+
+  // Surround overlay buttons
+  document.getElementById('btnCloseSurround').onclick = () => closeSurround();
+  document.querySelectorAll('.surr-cam-btn[data-scam]').forEach(b => {
+    b.onclick = () => { S.surroundCam = b.dataset.scam; syncSurroundButtons(); };
+  });
+  document.getElementById('btnSurrGuides').onclick = () => { S.surroundGuides = !S.surroundGuides; syncSurroundButtons(); };
+  document.getElementById('btnSurrExtend').onclick = () => {
+    if (S.gear === 'D') {
+      openSurround('front', (S.surroundCountdown || 0) + 5);
+      toast(`D 檔前鏡續顯延長至 ${S.surroundCountdown} 秒`);
+    } else {
+      toast('切入 D 檔時將自動啟用 5 秒前鏡續顯保留');
+    }
+  };
+
+  // Floating app bar controls
+  document.getElementById('floatAppClose').onclick = () => {
+    S.openWindows.splice(S.activeWindowIdx, 1);
+    S.activeWindowIdx = S.openWindows.length - 1;
+    renderFloatingApp();
+  };
+  document.getElementById('floatAppCycle').onclick = () => {
+    if (S.openWindows.length > 1) {
+      S.activeWindowIdx = (S.activeWindowIdx + 1) % S.openWindows.length;
+      renderFloatingApp();
+    }
+  };
+
+  // Populate App Drawer Grid
+  document.getElementById('drawerGrid').innerHTML = APPS.map(a => `
+    <button data-dapp="${a.id}" style="background:#142136; border:1px solid rgba(148,163,184,0.28); border-radius:12px; padding:14px 6px; color:#f8fafc; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px;">
+      <span style="font-size:24px; color:${a.color}; font-weight:900;">${a.icon}</span>
+      <span style="font-size:10.5px; font-weight:800;">${a.label}</span>
+    </button>`).join('');
+  document.querySelectorAll('[data-dapp]').forEach(b => {
+    b.onclick = () => openFloatingApp(b.dataset.dapp);
+  });
+
+  // Self-Built 9-Slot Bottom Bar
+  document.querySelectorAll('#bottomBar .bb-slot').forEach(b => {
+    b.onclick = () => {
+      const k = b.dataset.bb;
+      if (k === 'car') { document.getElementById('n7PanelOverlay').classList.toggle('show'); renderN7Panel(); }
+      else if (k === 'music') openFloatingApp('music');
+      else if (k === 'ac') { S.ac = !S.ac; updateBottomBar(); renderCenterTheme(); }
+      else if (k === 'tl') { S.tempL = S.tempL >= 28 ? 18 : S.tempL + 0.5; updateBottomBar(); renderCenterTheme(); }
+      else if (k === 'tr') { S.tempR = S.tempR >= 28 ? 18 : S.tempR + 0.5; updateBottomBar(); renderCenterTheme(); }
+      else if (k === 'fan') { S.fan = (S.fan + 1) % 10; updateBottomBar(); renderCenterTheme(); }
+      else if (k === 'df') { S.defFront = !S.defFront; updateBottomBar(); toast(`前擋除霧：${S.defFront ? '開啟' : '關閉'}`); }
+      else if (k === 'dr') { S.defRear = !S.defRear; updateBottomBar(); toast(`後擋除霧：${S.defRear ? '開啟' : '關閉'}`); }
+      else if (k === 'vol') { S.volume = (S.volume + 4) % 36; updateBottomBar(); toast(`🔊 純媒體音量：${S.volume} / 36`); }
+    };
+  });
+
+  // ==================== 60 FPS SIMULATION LOOP ====================
+  let lastBlink = 0;
+  let lastTs = performance.now();
+
+  function tick(ts) {
+    const dt = Math.min(0.05, (ts - lastTs) / 1000);
+    lastTs = ts;
+    S.t += dt;
+
+    // Physics: Accelerator / Brake / Coasting
+    if (accelHeld && S.gear !== 'P' && S.gear !== 'N') {
+      S.throttle = Math.min(1, S.throttle + dt * 3.5);
+      const maxS = S.gear === 'R' ? 22 : 160;
+      const gain = S.driveMode === 2 ? 42 : S.driveMode === 1 ? 30 : 20;
+      S.speed = Math.min(maxS, S.speed + gain * dt);
+      speedSlider.value = Math.round(S.speed);
+      document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+    } else {
+      S.throttle = Math.max(0, S.throttle - dt * 4.5);
+      if (brakeHeld && S.speed > 0) {
+        S.speed = Math.max(0, S.speed - 65 * dt);
+        speedSlider.value = Math.round(S.speed);
+        document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+      }
+    }
+
+    if (S.speed > 0.5) {
+      S.roadOffset += (S.speed / 3.6) * dt * 2.2;
+      S.tripA += (S.speed / 3600) * dt;
+      if (S.aegisAlert) {
+        S.aegisDist -= (S.speed / 3.6) * dt;
+        if (S.aegisDist < 10) S.aegisDist = 280;
+      }
+    }
+
+    // Turn signal blinker @ 1.3 Hz
+    if (ts - lastBlink > 380) {
+      lastBlink = ts;
+      S.blinkOn = !S.blinkOn;
+      if (S.turn !== '0') window.N7Audio.playTurnClick(S.blinkOn);
+    }
+
+    if (S.playing) {
+      S.trackProg = (S.trackProg + dt * 0.0045) % 1;
+    }
+
+    renderClusterFrame();
+    drawSurroundCanvases();
+    requestAnimationFrame(tick);
+  }
+
+  // Mobile view switcher (15.6" Center Console / Steering Wheel & Drive / All)
+  function setMobileView(view) {
+    document.body.classList.remove('mview-center', 'mview-drive', 'mview-all');
+    document.body.classList.add(`mview-${view}`);
+    document.querySelectorAll('#mobileNav .m-tab').forEach(b => {
+      b.classList.toggle('on', b.dataset.mview === view);
+    });
+  }
+  document.querySelectorAll('#mobileNav .m-tab').forEach(b => {
+    b.onclick = () => setMobileView(b.dataset.mview);
+  });
+  document.querySelectorAll('#mobileGearRow .mg-btn').forEach(b => {
+    b.onclick = () => setGear(b.dataset.mgear);
+  });
+  setMobileView('center');
+
+  // Initial render
+  updateSystemStrip();
+  updateBottomBar();
+  renderCenterTheme();
+  requestAnimationFrame(tick);
+})();
