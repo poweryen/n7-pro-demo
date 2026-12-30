@@ -160,9 +160,86 @@ window.N7Audio = (() => {
     playTone(map[soundId] || map['T8'], 0.45, 0.11, 'sine', 0.11);
   }
 
-  function playReadyChime() {
-    playTone([440, 554.37, 659.25, 880], 0.30, 0.12, 'triangle', 0.07);
+  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  function playReadySound(mode = 'R1') {
+    if (mode === 'OFF') return;
+    const c = ensureCtx();
+    if (!c) return;
+    const now = c.currentTime;
+
+    if (mode === 'R1') {
+      // R1 光能展開: rising filtered noise sweep + 65.4Hz sub + bright ascending chord + high bell
+      const bufLen = Math.floor(c.sampleRate * 1.5);
+      const buf = c.createBuffer(1, bufLen, c.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+      const noise = c.createBufferSource();
+      noise.buffer = buf;
+      const flt = c.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.Q.value = 1.4;
+      flt.frequency.setValueAtTime(260, now);
+      flt.frequency.exponentialRampToValueAtTime(4200, now + 1.15);
+      const ng = c.createGain();
+      ng.gain.setValueAtTime(0.0001, now);
+      ng.gain.linearRampToValueAtTime(0.09, now + 0.95);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
+      noise.connect(flt); flt.connect(ng); ng.connect(c.destination);
+      noise.start(now); noise.stop(now + 1.52);
+
+      playTone([65.4], 0.65, 0.14, 'sine', 0);
+      const chord = [62, 69, 74, 78, 81, 86].map(midiHz);
+      chord.forEach((f, idx) => {
+        const t0 = now + 0.36 + idx * 0.085;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.075, t0 + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.25);
+        o.connect(g); g.connect(c.destination);
+        o.start(t0); o.stop(t0 + 1.3);
+      });
+      setTimeout(() => playTone([midiHz(90)], 0.75, 0.08, 'sine', 0), 920);
+    } else if (mode === 'R2') {
+      // R2 清亮雙音: two clear bell notes a fifth apart (D5 -> A5 + warm D4)
+      playTone([midiHz(74)], 0.75, 0.14, 'sine', 0);
+      setTimeout(() => playTone([midiHz(81), midiHz(62)], 1.0, 0.13, 'triangle', 0), 210);
+    } else if (mode === 'R3') {
+      // R3 低沉脈衝: two deep heartbeat pulses + soft A-major pad
+      [0, 0.40].forEach((dt, idx) => {
+        const t0 = now + dt;
+        [55, 82.5, 110].forEach((f, j) => {
+          const o = c.createOscillator();
+          const g = c.createGain();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(f, t0);
+          const pk = (idx === 0 ? 0.12 : 0.16) / (j + 1);
+          g.gain.setValueAtTime(0.0001, t0);
+          g.gain.linearRampToValueAtTime(pk, t0 + 0.015);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.30);
+          o.connect(g); g.connect(c.destination);
+          o.start(t0); o.stop(t0 + 0.34);
+        });
+      });
+      [57, 64, 69, 73, 81].map(midiHz).forEach((f, idx) => {
+        const t0 = now + 0.52 + idx * 0.05;
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(f, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.055, t0 + 0.10);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.05);
+        o.connect(g); g.connect(c.destination);
+        o.start(t0); o.stop(t0 + 1.1);
+      });
+    }
   }
+
+  function playReadyChime() { playReadySound('R1'); }
 
   function playAegisBeep() {
     playTone([1568, 1568], 0.09, 0.09, 'sine', 0.12);
@@ -190,6 +267,7 @@ window.N7Audio = (() => {
     playTurnClick,
     playWelcome,
     playReadyChime,
+    playReadySound,
     playAegisBeep,
     speakAvas,
   };

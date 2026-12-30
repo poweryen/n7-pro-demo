@@ -68,6 +68,12 @@
     lockSoundAppOff: true,     // -2% CPU, +18MB RAM, delay 0.17s
     extraRamFreed: 0,
 
+    // READY Dual-Screen Light Wave (exact port of ReadyShow.kt + ReadyWave!)
+    readyShowOn: true,
+    readySound: 'R1',       // R1 光能展開, R2 清亮雙音, R3 低沉脈衝, OFF 靜音
+    readyAnimStart: 0,      // performance.now() timestamp when playing, 0 = idle
+    readyLeftPark: false,   // tracks if car left P since entering READY (so returning to P resets READY)
+
     // UI state
     activePanelCat: 'cam',
     openWindows: [],
@@ -184,22 +190,44 @@
       document.getElementById('speedSlider').value = 0;
       document.getElementById('speedLabel').textContent = '0 km/h';
       closeSurround(true);
+      // Returning to P after driving ends the current READY session (exact ReadyRules.kt!)
+      if (S.ready && S.readyLeftPark) {
+        S.ready = false;
+        S.readyLeftPark = false;
+      }
       if (S.sentryOn) toast('進入 P 檔：儀表自動點亮哨兵戒備畫面（樣式 ' + S.sentryStyle + '）');
     } else if (nextGear === 'R') {
       S.speed = Math.min(S.speed, 18);
+      if (prev === 'P' && !S.ready) {
+        S.readyLeftPark = true;
+        triggerReadyEffect('P → R 換檔起動');
+      } else if (S.ready) {
+        S.readyLeftPark = true;
+      }
       openSurround('rear', 0);
-      toast('打入 R 檔：中控自動開啟 1:1 環景浮動座艙（後鏡頭＋6×9m 純平直鳥瞰）');
+      toast('打入 R 檔：中控開啟 1:1 環景座艙' + (prev === 'P' ? ' ＋ 同步觸發 READY 特效' : ''));
     } else if (nextGear === 'D') {
-      if (!S.ready) {
+      const fromPark = (prev === 'P');
+      if (fromPark && !S.ready) {
+        S.readyLeftPark = true;
+        triggerReadyEffect('P → D 換檔起動');
+      } else {
         S.ready = true;
+        S.readyLeftPark = true;
       }
       if (prev === 'R' && S.surroundOpen) {
         openSurround('front', 5);
         toast('R → D 檔續顯保留：自動切換前鏡頭＋前向動態導引線（倒數 5 秒）');
-      } else {
+      } else if (!fromPark) {
         toast('入 D 檔：神盾測速已於背景自動啟動（隱藏小圈圈）');
       }
     } else if (nextGear === 'N') {
+      if (prev === 'P' && !S.ready) {
+        S.readyLeftPark = true;
+        triggerReadyEffect('P → N 換檔起動');
+      } else if (S.ready) {
+        S.readyLeftPark = true;
+      }
       if (prev === 'R' && S.surroundOpen) {
         toast('排入 N 檔：保留環景畫面待命');
       }
@@ -1003,8 +1031,154 @@
       drawTopStripsAndBvm(ctx, W, H);
     }
 
+    // Draw Dual-Screen READY Wave Overlay on top of the 12.3" Cluster (exact ReadyShow.kt!)
+    if (S.readyAnimStart > 0) {
+      const ms = performance.now() - S.readyAnimStart;
+      if (ms >= 0 && ms <= 3000) {
+        drawReadyWave(ctx, W, H, ms, true);
+      }
+    }
+
     // Update live WebAudio 6-supercar exhaust synthesizer
     window.N7Audio.updateEngine(rpmK, S.throttle, S.engineCabin, S.engineAvas, S.volume * 3);
+  }
+
+  // ==================== EXACT PORT OF ReadyShow.kt + ReadyWave (DUAL-SCREEN LIGHT WAVE!) ====================
+  const READY_RAYS_CLUSTER = (() => {
+    let seed = 38;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    return Array.from({ length: 54 }, () => {
+      const a = (rnd() - 0.5) * Math.PI;
+      return { angle: Math.PI - a, from: rnd(), len: 0.05 + rnd() * 0.12, w: 1.5 + rnd() * 2.5 };
+    });
+  })();
+  const READY_RAYS_CENTER = (() => {
+    let seed = 76;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    return Array.from({ length: 46 }, () => {
+      const a = (rnd() - 0.5) * Math.PI;
+      return { angle: a, from: rnd(), len: 0.05 + rnd() * 0.12, w: 1.2 + rnd() * 2.0 };
+    });
+  })();
+
+  function readyEase(x) {
+    const c = Math.max(0, Math.min(1, x));
+    return c * c * (3 - 2 * c);
+  }
+
+  function drawReadyWave(c, w, h, ms, isCluster) {
+    const LENGTH_MS = 3000, SEAM_MS = 220, SPREAD_MS = 1050, FADE_FROM_MS = 2250;
+    const seam = ms < SEAM_MS ? readyEase(ms / SEAM_MS) : (1 - readyEase((ms - SEAM_MS) / 420));
+    const t = Math.max(0, Math.min(1, (ms - SEAM_MS * 0.6) / SPREAD_MS));
+    const front = (1 - (1 - t) * (1 - t)) * 1.22;
+    const all = 1 - readyEase((ms - FADE_FROM_MS) / (LENGTH_MS - FADE_FROM_MS));
+    if (all <= 0.005) return;
+
+    const x0 = isCluster ? w : 0;
+    const y0 = isCluster ? h * 0.5 : h * 0.36;
+    const far = Math.hypot(w, Math.max(y0, h - y0));
+    const radius = Math.max(1, (far * front) / 0.925);
+
+    c.save();
+    c.globalAlpha = all;
+
+    // 1. Radial emerald-mint shockwave opening from the center seam between both screens!
+    const grad = c.createRadialGradient(x0, y0, 0, x0, y0, radius);
+    grad.addColorStop(0.0, 'rgba(4,21,18,0.95)');
+    grad.addColorStop(0.62, 'rgba(3,17,16,0.95)');
+    grad.addColorStop(0.80, 'rgba(6,77,66,0.94)');
+    grad.addColorStop(0.895, 'rgba(28,216,174,0.94)');
+    grad.addColorStop(0.925, 'rgba(233,255,248,1.0)');
+    grad.addColorStop(0.955, 'rgba(52,245,197,0.34)');
+    grad.addColorStop(1.0, 'rgba(52,245,197,0)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, w, h);
+
+    // 2. Radial light-spark rays running along with the wavefront
+    const gone = 1 - readyEase((front - 0.75) / 0.45);
+    if (gone > 0) {
+      const rays = isCluster ? READY_RAYS_CLUSTER : READY_RAYS_CENTER;
+      c.strokeStyle = `rgba(150,255,226,${(0.62 * gone).toFixed(3)})`;
+      c.lineCap = 'round';
+      for (const ray of rays) {
+        const head = far * front * (0.72 + 0.30 * ray.from);
+        const tail = Math.max(0, head - far * ray.len);
+        c.lineWidth = ray.w;
+        c.beginPath();
+        c.moveTo(x0 + Math.cos(ray.angle) * tail, y0 + Math.sin(ray.angle) * tail);
+        c.lineTo(x0 + Math.cos(ray.angle) * head, y0 + Math.sin(ray.angle) * head);
+        c.stroke();
+      }
+    }
+
+    // 3. Glowing meeting seam line between the two screens
+    if (seam > 0.01) {
+      const half = h * 0.5 * seam;
+      c.lineCap = 'round';
+      const widths = isCluster ? [5, 14, 34, 68] : [3, 9, 22, 44];
+      const alphas = [1.0, 0.48, 0.22, 0.10];
+      for (let k = 0; k < 4; k++) {
+        c.lineWidth = widths[k];
+        c.strokeStyle = `rgba(200,255,240,${(alphas[k] * seam).toFixed(3)})`;
+        c.beginPath();
+        c.moveTo(x0, y0 - half);
+        c.lineTo(x0, y0 + half);
+        c.stroke();
+      }
+    }
+
+    // 4. "READY" typography + emerald underline + "可以出發 82% · 246 km" revealed as wavefront passes!
+    const cx = w * 0.5;
+    const cy = isCluster ? h * 0.5 : h * 0.40;
+    const at = Math.hypot(cx - x0, cy - y0) / far;
+    const passed = SEAM_MS * 0.6 + SPREAD_MS * (1 - Math.sqrt(1 - Math.max(0, Math.min(1, at / 1.22))));
+    const words = readyEase((ms - passed) / 380);
+    if (words > 0.01) {
+      const fontSize = isCluster ? 98 : 58;
+      c.fillStyle = `rgba(236,255,249,${words.toFixed(3)})`;
+      c.font = `300 ${fontSize}px "SF Pro Display", "PingFang TC", sans-serif`;
+      c.textAlign = 'center';
+      // Emulate expanding->condensing letter spacing cleanly on canvas
+      const spacing = (0.34 - 0.10 * words) * fontSize;
+      const chars = ['R', 'E', 'A', 'D', 'Y'];
+      const totalW = chars.reduce((acc, ch) => acc + c.measureText(ch).width, 0) + spacing * (chars.length - 1);
+      let px = cx - totalW / 2;
+      for (const ch of chars) {
+        const cw = c.measureText(ch).width;
+        c.fillText(ch, px + cw / 2, cy + fontSize * 0.34);
+        px += cw + spacing;
+      }
+      const lineHalf = (isCluster ? 230 : 120) * words;
+      const underY = cy + fontSize * 0.62;
+      c.strokeStyle = `rgba(52,245,197,${words.toFixed(3)})`;
+      c.lineWidth = isCluster ? 3 : 2.2;
+      c.beginPath(); c.moveTo(cx - lineHalf, underY); c.lineTo(cx + lineHalf, underY); c.stroke();
+
+      const subSize = isCluster ? 24 : 15;
+      c.fillStyle = `rgba(160,240,220,${(0.92 * words).toFixed(3)})`;
+      c.font = `500 ${subSize}px "PingFang TC", sans-serif`;
+      c.fillText(`可以出發　${S.soc}% · ${Math.round(S.soc * S.kmPerPct)} km`, cx, underY + subSize * 1.7);
+    }
+
+    c.restore();
+  }
+
+  function renderCenterReadyCanvas() {
+    const cv = document.getElementById('centerReadyCanvas');
+    if (S.readyAnimStart <= 0) {
+      cv.classList.remove('show');
+      return;
+    }
+    const ms = performance.now() - S.readyAnimStart;
+    if (ms > 3000) {
+      S.readyAnimStart = 0;
+      cv.classList.remove('show');
+      return;
+    }
+    cv.classList.add('show');
+    const c2 = cv.getContext('2d');
+    c2.clearRect(0, 0, cv.width, cv.height);
+    drawReadyWave(c2, cv.width, cv.height, ms, false);
   }
 
   // ==================== 15.6" CENTER CONSOLE LIVE THEME RENDERER ====================
@@ -1490,7 +1664,9 @@
         row('12.3" 儀表駕駛樣式', '在 全螢幕地圖 / 地圖+周圍 / 置中雙欄 / 賽車雙指針 間切換', '切換樣式', true, 'p_cstyle') +
         row('儀表實車車體樣式', `目前：${S.carStyle === 2 ? '樣式 2（5 座俯視）' : '樣式 3（高角度立體車尾）'}`, `樣式 ${S.carStyle}`, true, 'p_carstyle') +
         row('哨兵儀表專屬樣式（A–D）', `目前：樣式 ${S.sentryStyle}（P 檔開哨兵自動點亮）`, `樣式 ${S.sentryStyle}`, S.sentryOn, 'p_sstyle') +
-        row('雙螢幕開機迎賓特效', `目前：${WELCOME_ANIMS[S.welcomeAnimIdx].name} ＋ ${WELCOME_ANIMS[S.welcomeAnimIdx].sound}`, '▶ 預覽', true, 'p_welcome', 'mint');
+        row('雙螢幕開機迎賓特效', `目前：${WELCOME_ANIMS[S.welcomeAnimIdx].name} ＋ ${WELCOME_ANIMS[S.welcomeAnimIdx].sound}`, '▶ 預覽', true, 'p_welcome', 'mint') +
+        row('READY 起動雙螢幕光效＆音效', `目前音效：${S.readySound}（P 檔換檔／踩煞車自動觸發）`, '▶ 試看', S.readyShowOn, 'p_readyPreview', 'mint') +
+        row('切換 READY 起動音效', 'R1 光能展開 / R2 清亮雙音 / R3 低沉脈衝 / 靜音', S.readySound, S.readySound !== 'OFF', 'p_readySound');
     } else if (S.activePanelCat === 'audio') {
       const sp = window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx];
       list.innerHTML =
@@ -1535,6 +1711,17 @@
           document.getElementById('n7PanelOverlay').classList.remove('show');
           playWelcomeAnimation();
         }
+        else if (id === 'p_readyPreview') {
+          document.getElementById('n7PanelOverlay').classList.remove('show');
+          triggerReadyEffect('手動預覽');
+        }
+        else if (id === 'p_readySound') {
+          const arr = ['R1', 'R2', 'R3', 'OFF'];
+          const names = { R1: 'R1 光能展開', R2: 'R2 清亮雙音', R3: 'R3 低沉脈衝', OFF: '靜音' };
+          S.readySound = arr[(arr.indexOf(S.readySound) + 1) % arr.length];
+          if (S.readySound !== 'OFF') window.N7Audio.playReadySound(S.readySound);
+          toast(`READY 音效切換為：${names[S.readySound]}`);
+        }
         else if (id === 'p_ecab') { runAction('engineCabin'); }
         else if (id === 'p_eavas') { runAction('engineAvas'); }
         else if (id === 'p_spnext') {
@@ -1576,15 +1763,18 @@
     setTimeout(() => { c1.classList.remove('show'); c2.classList.remove('show'); }, 2650);
   }
 
-  function triggerReadyEffect() {
+  function triggerReadyEffect(reason = 'P 檔踩煞車') {
     S.ready = true;
-    window.N7Audio.playReadyChime();
-    const f1 = document.getElementById('clusterReadyFlash');
-    const f2 = document.getElementById('centerReadyFlash');
-    f1.classList.add('pulse'); f2.classList.add('pulse');
-    setTimeout(() => { f1.classList.remove('pulse'); f2.classList.remove('pulse'); }, 900);
-    toast('⚡ P 檔踩煞車：觸發雙螢幕 READY 起動光效與音效！');
+    if (!S.readyShowOn) return;
+    S.readyAnimStart = performance.now();
+    window.N7Audio.playReadySound(S.readySound);
+    const names = { R1: 'R1 光能展開', R2: 'R2 清亮雙音', R3: 'R3 低沉脈衝', OFF: '靜音' };
+    toast(`⚡ ${reason}：雙螢幕同步觸發 READY 光能展開（${names[S.readySound]}）`);
   }
+  document.getElementById('centerReadyCanvas').onclick = () => {
+    S.readyAnimStart = 0;
+    document.getElementById('centerReadyCanvas').classList.remove('show');
+  };
 
   function triggerAvasBroadcast() {
     const phrases = [
@@ -1878,6 +2068,7 @@
 
     renderClusterFrame();
     drawSurroundCanvases();
+    renderCenterReadyCanvas();
     requestAnimationFrame(tick);
   }
 
