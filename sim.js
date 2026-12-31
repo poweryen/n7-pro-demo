@@ -989,12 +989,17 @@
 
   function drawRacingHud(c, W, H) {
     c.fillStyle = '#060910'; c.fillRect(0, 0, W, H);
-    const rpmK = !S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
-      Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2);
+    const eng = window.N7Audio.getEngineLiveState();
+    const maxRpmK = eng.active ? Math.max(8, Math.ceil(window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx].redline / 1000)) : 8;
+    const redStartK = maxRpmK >= 10 ? 8.5 : maxRpmK >= 9 ? 7.8 : 6.5;
+    const rpmK = eng.active
+      ? Math.min(maxRpmK, eng.rpm / 1000)
+      : (!S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
+        Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2));
     const kw = S.braking ? -28 : Math.round(S.throttle * 145 + (S.speed / 160) * 45);
 
     // Top 24-LED shift bar
-    const lit = Math.round((rpmK / 7.8) * 24);
+    const lit = Math.round((rpmK / (maxRpmK * 0.96)) * 24);
     for (let i = 0; i < 24; i++) {
       const lx = 330 + i * 26;
       const on = i < lit;
@@ -1068,15 +1073,16 @@
       c.fillStyle = '#ff2438'; c.beginPath(); c.arc(cx, cy, 5, 0, Math.PI * 2); c.fill();
     }
 
-    drawDial(206, 254, 178, 8, rpmK, 1, 0.5, 6.5, '×1000 RPM', `${kw >= 0 ? '+' : ''}${kw} kW`, `TRIP ${S.tripA.toFixed(1)} km`);
+    drawDial(206, 254, 178, maxRpmK, rpmK, 1, 0.5, redStartK, '×1000 RPM', `${kw >= 0 ? '+' : ''}${kw} kW`, `TRIP ${S.tripA.toFixed(1)} km`);
     drawDial(W - 206, 254, 178, 220, S.speed, 20, 10, 180, 'KM/H', `${Math.round(S.speed)}`, DRIVE_NAMES[S.driveMode]);
 
     // Center Gear Box + Persistent Car + TPMS + Analog Fuel Gauge
+    const gearDisp = (S.gear === 'D' && eng.active) ? `D${eng.virtualGear}` : S.gear;
     c.fillStyle = '#0d131d'; roundRectPath(c, 424, 52, 112, 132, 16); c.fill();
     c.strokeStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.lineWidth = 2.2; c.stroke();
     c.fillStyle = '#94a3b8'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.fillText('GEAR', 480, 74);
-    c.fillStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.font = 'italic 900 62px sans-serif';
-    c.fillText(S.gear, 480, 144);
+    c.fillStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.font = gearDisp.length > 1 ? 'italic 900 46px sans-serif' : 'italic 900 62px sans-serif';
+    c.fillText(gearDisp, 480, 142);
 
     drawPersistentCar(c, 600, 142, 178);
 
@@ -1357,8 +1363,8 @@
       }
     }
 
-    // Update live WebAudio 6-supercar exhaust synthesizer
-    window.N7Audio.updateEngine(rpmK, S.throttle, S.engineCabin, S.engineAvas, S.volume * 3);
+    // Update live 48kHz physical waveguide supercar exhaust synthesizer (1:1 port of SupercarWaveguideDsp.kt!)
+    window.N7Audio.updateEngine(S.gear, S.speed, S.throttle, S.engineCabin, S.engineAvas, S.volume * 2.8);
   }
 
   // ==================== EXACT PORT OF ReadyShow.kt + ReadyWave (DUAL-SCREEN LIGHT WAVE!) ====================
@@ -1536,7 +1542,7 @@
       vp.innerHTML = `
         <div class="theme-root" style="background:linear-gradient(180deg,#162030,#0c121c); justify-content:center; align-items:center; text-align:center; gap:14px;">
           <div style="font-size:15px; font-weight:800; color:#cbd5e1;">Luxgen n7 原廠桌面模式</div>
-          <img src="assets/home_n7_car_front_34_cutout.png" style="width:78%; opacity:0.88;">
+          <img src="assets/home_n7_car_front_34.jpg" style="width:82%; border-radius:12px; opacity:0.94;">
           <div style="font-size:11px; color:#94a3b8; max-width:270px; line-height:1.5;">
             切回原廠桌面仍具備<strong>防反鎖機制</strong>：<br>
             ① 按方向盤右側 <strong>★ 星星鍵</strong> · ② 點頂列 <strong>A / B / C</strong> 立即返回。
@@ -1627,65 +1633,55 @@
                       S.centerTheme === 'D' ? `${driveColor}38` :
                       S.lightMode >= 2 ? 'rgba(56,189,248,0.18)' : 'rgba(148,163,184,0.10)';
 
-    // Exact port of CenterCarLights.kt (1000x544 normalized car studio artwork coordinates)
+    // Exact original APK studio photos (home_n7_car_rear_34.jpg / home_n7_car_front_34.jpg) + exact CenterCarLights.kt overlay!
     const buildHeroCarHtml = (isRear, maxW, extraStyle = '') => {
       const pos = S.lightMode >= 1 ? 1 : 0;   // 小燈 / 日行燈 / 尾燈
       const beam = S.lightMode >= 2 ? 1 : 0;  // 近燈 / 自動頭燈投射光束
       const fog = S.rearFog ? 1 : 0;          // 後霧燈
-      const src = isRear ? 'assets/home_n7_car_rear_34_cutout.png' : 'assets/home_n7_car_front_34_cutout.png';
+      const src = isRear ? 'assets/home_n7_car_rear_34.jpg' : 'assets/home_n7_car_front_34.jpg';
       const uid = isRear ? 'clRear' : 'clFront';
-      const underSvg = isRear
-        ? `<svg class="hero-car-lights-under" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
-            <defs>
-              <radialGradient id="${uid}GBeam" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#c8e6ff" stop-opacity="0.56"/><stop offset="48%" stop-color="#64b4ff" stop-opacity="0.22"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
-              <radialGradient id="${uid}GTail" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ff2035" stop-opacity="0.46"/><stop offset="60%" stop-color="#ff1028" stop-opacity="0.18"/><stop offset="100%" stop-color="#ff1028" stop-opacity="0"/></radialGradient>
-            </defs>
-            ${beam ? `<ellipse cx="82" cy="280" rx="185" ry="120" fill="url(#${uid}GBeam)"/>` : ''}
-            ${pos ? `<ellipse cx="785" cy="454" rx="170" ry="42" fill="url(#${uid}GTail)"/>` : ''}
-          </svg>`
-        : `<svg class="hero-car-lights-under" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
-            <defs>
-              <radialGradient id="${uid}Floor" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#dceeff" stop-opacity="0.62"/><stop offset="48%" stop-color="#78baff" stop-opacity="0.24"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
-            </defs>
-            ${beam ? `
-              <ellipse cx="130" cy="488" rx="260" ry="56" fill="url(#${uid}Floor)"/>
-              <ellipse cx="330" cy="506" rx="280" ry="58" fill="url(#${uid}Floor)"/>
-              <ellipse cx="120" cy="306" rx="210" ry="135" fill="url(#${uid}Floor)" opacity="0.55"/>` : ''}
-          </svg>`;
 
       const overSvg = isRear
         ? `<svg class="hero-car-lights-over" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
             <defs>
-              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="5.5"/></filter>
-              <radialGradient id="${uid}Fog" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff0f2" stop-opacity="0.98"/><stop offset="32%" stop-color="#ff2235" stop-opacity="0.92"/><stop offset="100%" stop-color="#ff0018" stop-opacity="0"/></radialGradient>
-              <radialGradient id="${uid}Peek" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/><stop offset="45%" stop-color="#a8dcff" stop-opacity="0.45"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="5"/></filter>
+              <radialGradient id="${uid}FloorR" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ff2a24" stop-opacity="0.24"/><stop offset="60%" stop-color="#ff2a24" stop-opacity="0.08"/><stop offset="100%" stop-color="#ff2a24" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}BeamR" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#e0f2ff" stop-opacity="0.34"/><stop offset="50%" stop-color="#a8dcff" stop-opacity="0.12"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}Peek" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/><stop offset="35%" stop-color="#d8f0ff" stop-opacity="0.40"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}Fog" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff0f2" stop-opacity="0.96"/><stop offset="34%" stop-color="#ff2235" stop-opacity="0.86"/><stop offset="100%" stop-color="#ff0018" stop-opacity="0"/></radialGradient>
             </defs>
             ${pos ? `
-              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ff1830" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}Blur)" opacity="0.88"/>
-              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ff4055" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ffd8dc" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
-            ${beam ? `<circle cx="157" cy="203" r="38" fill="url(#${uid}Peek)"/>` : ''}
-            ${fog ? `<ellipse cx="758" cy="364" rx="52" ry="26" fill="url(#${uid}Fog)"/>` : ''}
+              <ellipse cx="790" cy="452" rx="165" ry="38" fill="url(#${uid}FloorR)"/>
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff2a24" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}Blur)" opacity="0.62"/>
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff4a44" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ffd8d8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/>` : ''}
+            ${beam ? `
+              <ellipse cx="52" cy="256" rx="145" ry="44" transform="rotate(12 52 256)" fill="url(#${uid}BeamR)"/>
+              <circle cx="157" cy="203" r="34" fill="url(#${uid}Peek)"/>` : ''}
+            ${fog ? `<ellipse cx="758" cy="364" rx="48" ry="24" fill="url(#${uid}Fog)"/>` : ''}
           </svg>`
         : `<svg class="hero-car-lights-over" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
             <defs>
-              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="5"/></filter>
-              <radialGradient id="${uid}Lamp" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/><stop offset="30%" stop-color="#d8f0ff" stop-opacity="0.82"/><stop offset="68%" stop-color="#60b8ff" stop-opacity="0.28"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="4.5"/></filter>
+              <radialGradient id="${uid}FloorF" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#e0f2ff" stop-opacity="0.34"/><stop offset="55%" stop-color="#8cc8ff" stop-opacity="0.12"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}Lamp" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.98"/><stop offset="28%" stop-color="#d8f0ff" stop-opacity="0.62"/><stop offset="65%" stop-color="#78c4ff" stop-opacity="0.18"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
             </defs>
             ${pos ? `
-              <path d="M350,262 L492,229" fill="none" stroke="#58b8ff" stroke-width="11" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.82"/>
-              <path d="M350,262 L492,229" fill="none" stroke="#eaf8ff" stroke-width="3.6" stroke-linecap="round"/>
-              <path d="M163,228 L200,240" fill="none" stroke="#58b8ff" stroke-width="10" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.82"/>
-              <path d="M163,228 L200,240" fill="none" stroke="#eaf8ff" stroke-width="3.2" stroke-linecap="round"/>` : ''}
+              <path d="M350,262 L492,229" fill="none" stroke="#90d4ff" stroke-width="9" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.65"/>
+              <path d="M350,262 L492,229" fill="none" stroke="#f0f9ff" stroke-width="3" stroke-linecap="round" opacity="0.92"/>
+              <path d="M163,228 L200,240" fill="none" stroke="#90d4ff" stroke-width="8" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.62"/>
+              <path d="M163,228 L200,240" fill="none" stroke="#f0f9ff" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>` : ''}
             ${beam ? `
-              <circle cx="177" cy="242" r="46" fill="url(#${uid}Lamp)"/>
-              <circle cx="404" cy="250" r="56" fill="url(#${uid}Lamp)"/>
-              <circle cx="441" cy="244" r="46" fill="url(#${uid}Lamp)"/>
-              <ellipse cx="177" cy="242" rx="95" ry="6" fill="#d8f0ff" opacity="0.58" filter="url(#${uid}Blur)"/>
-              <ellipse cx="418" cy="248" rx="115" ry="7" fill="#d8f0ff" opacity="0.65" filter="url(#${uid}Blur)"/>` : ''}
+              <ellipse cx="110" cy="492" rx="220" ry="44" transform="rotate(-4 110 492)" fill="url(#${uid}FloorF)"/>
+              <ellipse cx="330" cy="516" rx="240" ry="46" transform="rotate(-4 330 516)" fill="url(#${uid}FloorF)"/>
+              <circle cx="177" cy="242" r="42" fill="url(#${uid}Lamp)"/>
+              <circle cx="404" cy="250" r="48" fill="url(#${uid}Lamp)"/>
+              <circle cx="441" cy="244" r="40" fill="url(#${uid}Lamp)"/>
+              <ellipse cx="177" cy="242" rx="82" ry="3.5" fill="#e0f2ff" opacity="0.45" filter="url(#${uid}Blur)"/>
+              <ellipse cx="418" cy="248" rx="96" ry="4" fill="#e0f2ff" opacity="0.52" filter="url(#${uid}Blur)"/>` : ''}
           </svg>`;
 
-      return `<div class="hero-car-box" style="max-width:${maxW}px; ${extraStyle}">${underSvg}<img class="car-base" src="${src}" alt="Luxgen n7">${overSvg}</div>`;
+      return `<div class="hero-car-box" style="max-width:${maxW}px; ${extraStyle}"><img class="car-base car-photo" src="${src}" alt="Luxgen n7">${overSvg}</div>`;
     };
 
     if (S.centerTheme === 'A') {
@@ -2222,20 +2218,18 @@
   }
 
   // Auto-switch BOTH 12.3" Cluster (Racing Dual-Dial) & 15.6" Center Console (Style D) when Exhaust Sound is toggled!
+  // Turning OFF *any* exhaust sound immediately restores BOTH center theme & cluster mode back to previous!
   function syncExhaustToDMode(justTurnedOn, label) {
-    const anyOn = S.engineCabin || S.engineAvas;
     if (justTurnedOn) {
       if (S.centerTheme !== 'D') S.prevCenterTheme = S.centerTheme;
       if (S.clusterMode !== 'racing') S.prevClusterMode = S.clusterMode;
       S.centerTheme = 'D';
       setClusterMode('racing');
-      toast(`🏎 ${label}開啟：儀表與中控自動切換至 D 賽車跑格模式！`);
-    } else if (!anyOn) {
+      toast(`🏎 ${label}開啟：儀表與中控自動切換至 D 賽車跑格模式（物理波導冷啟動點火！）`);
+    } else {
       S.centerTheme = S.prevCenterTheme || 'A';
       setClusterMode(S.prevClusterMode || 'map_around');
-      toast(`${label}已關閉：儀表與中控自動切回原本模式`);
-    } else {
-      toast(`${label}已關閉（另一聲浪仍運作中，維持 D 模式）`);
+      toast(`${label}已關閉：儀表與中控自動切回原本介面`);
     }
   }
 
