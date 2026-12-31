@@ -211,24 +211,24 @@
           <div id="floatAppBody" style="flex:1; padding:12px; display:flex; flex-direction:column; justify-content:space-between; background:#091323;"></div>
         </div>
 
-        <!-- 1:1 Surround Floating Cockpit Overlay (v0.28.58!) -->
+        <!-- 1:1 Surround Floating Cockpit Overlay (v0.28.63!) -->
         <div class="surround-ov" id="surroundOverlay">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:11px; font-weight:800; color:#7dd3fc;">◎ 1:1 環景浮動座艙 <span id="surrModeTag" style="color:#6ee7b7; font-size:9.5px;">· 前鏡頭</span></span>
+            <span style="font-size:10.5px; font-weight:800; color:#7dd3fc;">◎ 1:1 環景座艙 <span id="surrModeTag" style="color:#6ee7b7; font-size:9px;">· 前鏡頭</span> <span style="color:#94a3b8; font-size:8.5px;">24 FPS</span></span>
             <button class="ov-close" style="padding:2.5px 9px; font-size:9.5px;" id="btnCloseSurround">✕ 關閉</button>
           </div>
           <div class="surr-top-cam">
             <canvas id="surrTopCanvas" width="356" height="240" style="width:100%; height:100%; display:block;"></canvas>
           </div>
           <div class="surr-bottom-row">
-            <div class="surr-bird-box">
-              <canvas id="surrBirdCanvas" width="204" height="270" style="width:100%; height:100%; display:block;"></canvas>
+            <div class="surr-bird-box" title="點擊鳥瞰圖指定車位啟動階段 1A 停車導引">
+              <canvas id="surrBirdCanvas" width="204" height="270" style="width:100%; height:100%; display:block; cursor:crosshair;"></canvas>
             </div>
             <div class="surr-ctrl-box">
-              <div style="text-align:center; background:#122036; border-radius:7px; padding:5px 4px;">
-                <div style="font-size:13px; font-weight:900; color:#38bdf8;" id="surrTelemetry">P 檔 · 0 km/h</div>
-                <div style="font-size:9.5px; color:#cbd5e1; margin-top:2px;" id="surrAngleTxt">方向盤 0°</div>
-                <div style="font-size:9px; color:#fbbf24; font-weight:800; margin-top:2px; min-height:13px;" id="surrCountdown"></div>
+              <div style="text-align:center; background:#122036; border-radius:7px; padding:4px;">
+                <div style="font-size:12px; font-weight:900; color:#38bdf8;" id="surrTelemetry">P 檔 · 0 km/h</div>
+                <div style="font-size:9px; color:#cbd5e1; margin-top:1.5px;" id="surrAngleTxt">方向盤 0°</div>
+                <div style="font-size:8.5px; color:#fbbf24; font-weight:800; margin-top:1.5px; min-height:12px;" id="surrCountdown"></div>
               </div>
               <div class="surr-cam-grid">
                 <button class="surr-cam-btn on" data-scam="front">前鏡頭</button>
@@ -236,8 +236,22 @@
                 <button class="surr-cam-btn" data-scam="left">左側視</button>
                 <button class="surr-cam-btn" data-scam="right">右側視</button>
               </div>
-              <button class="surr-cam-btn on" id="btnSurrGuides" style="background:#0f2c25; border-color:#34d399; color:#6ee7b7;">動態導引線：開</button>
-              <button class="surr-cam-btn" id="btnSurrExtend">D 檔續顯 +5秒</button>
+              <button class="surr-cam-btn on" id="btnSurrGuides" style="background:#0f2c25; border-color:#34d399; color:#6ee7b7; padding:5px 4px;">動態導引線：開</button>
+              <button class="surr-cam-btn" id="btnSurrPark" style="padding:5px 4px;">🅿 互動停車導引</button>
+              <button class="surr-cam-btn" id="btnSurrExtend" style="padding:5px 4px;">D 檔續顯 +5秒</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dual-Screen Center Console Sentry Overlay: Iron Man Mark 85 / HAL-9000 Live Gaze Tracking! -->
+        <div class="center-sentry-ov" id="centerSentryOverlay">
+          <div id="sentryStage" style="position:relative; flex:1; overflow:hidden; display:flex; align-items:center; justify-content:center; perspective:700px;"></div>
+          <div class="sentry-bar">
+            <span style="font-size:9.5px; color:#7dd3fc; font-weight:800;" id="sentryGazeTxt">● 即時追蹤中（移動游標／手指測試轉頭）</span>
+            <div style="display:flex; gap:4px;">
+              <button class="tb-btn" id="btnSentryIron">鋼鐵人</button>
+              <button class="tb-btn" id="btnSentryHal">HAL 紅眼</button>
+              <button class="ov-close" id="btnSentryExit" style="padding:2.5px 7px; font-size:9px;">✕ 關哨兵</button>
             </div>
           </div>
         </div>
@@ -288,7 +302,7 @@
 
         <!-- Self-Built 9-Slot Bottom HVAC Bar -->
         <div class="c-bottombar" id="bottomBar">
-          <button class="bb-slot" data-bb="car" title="開啟 n7 Pro 面板">🚗</button>
+          <button class="bb-slot" data-bb="car" title="開啟 1:1 環景座艙">🚗</button>
           <button class="bb-slot" data-bb="music" title="開啟 Apple Music 視窗">♪</button>
           <button class="bb-slot on" data-bb="ac" id="bbAc">A/C</button>
           <button class="bb-slot temp" data-bb="tl" id="bbTl">22.0°</button>

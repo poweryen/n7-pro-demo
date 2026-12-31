@@ -20,14 +20,21 @@
     doorLocked: true,
     lightMode: 3,       // 0=關, 1=小燈, 2=近燈, 3=自動
     rearFog: false,     // 後霧燈
-    driveMode: 1,       // 0=ECO, 1=Normal, 2=Sport
+    driveMode: 2,       // 0=ECO, 1=Normal, 2=Sport（預設 Sport）
     accMode: 1,         // 0=關, 1=ACC, 2=CC, 3=LIM
     lkaOn: true,
+    adasWarn: 0,        // PR #34: 0=正常, 1=高溫暫停(黃), 2=前方碰撞預警(紅), 3=AEB緊急煞車(紅閃)
 
     // Cluster settings (Default: AroundView ON + Aegis Alert ON; Aegis OFF in P, Auto-ON in D!)
     clusterMode: 'map_around', // fullmap, map_around, split, racing, around_full
+    aroundMorphFrom: null,     // PR #34: 1.25s Cubic Ease-Out zoom morph
+    aroundMorphTo: null,
+    aroundMorphStart: 0,
     sentryOn: false,
-    sentryStyle: 'A',       // A, B, C, D
+    sentryStyle: 'E',       // PR #34: E=鋼鐵人 Mark 85, A=HAL-9000, B, C, D
+    gazeX: 0,               // -1..1 live gaze tracking (Iron Man / HAL-9000)
+    gazeY: 0,
+    gazeHover: false,
     carStyle: 2,            // 2=俯視5座, 3=立體車尾
     stripRearOn: false,
     stripAheadOn: false,
@@ -38,9 +45,12 @@
     // Center Console settings
     centerTheme: 'A',       // A, B, C, D, OEM
     styleBTab: 2,           // 0=胎壓, 1=能耗, 2=系統
+    gt6Status: '正常',       // PR #34 Style A 5th right-side pill
     surroundOpen: false,
     surroundCam: 'front',   // front, rear, left, right
     surroundGuides: true,
+    parkGuideOn: false,     // PR #34 Stage 1A 互動停車導引
+    parkTarget: null,       // { x, y } on bird's-eye canvas
     surroundCountdown: 0,
     surroundTimer: null,
 
@@ -116,9 +126,12 @@
     carTop: 'assets/cluster_n7_car_top_cutout.png',
     carRear: 'assets/cluster_n7_car_rear_cutout.png',
     around3d: 'assets/around_real_3d.png',
+    simFront: 'assets/sim_front.jpg',
     simRear: 'assets/sim_rear.jpg',
     simNarrow: 'assets/sim_narrow.jpg',
     simBvm: 'assets/sim_bvm.jpg',
+    ironHead: 'assets/sentry_ironman_head.png',
+    ironTorso: 'assets/sentry_ironman_torso.jpg',
   };
   Object.entries(assetFiles).forEach(([k, src]) => {
     const im = new Image();
@@ -198,7 +211,7 @@
         S.ready = false;
         S.readyLeftPark = false;
       }
-      if (S.sentryOn) toast('進入 P 檔：儀表自動點亮哨兵戒備畫面（樣式 ' + S.sentryStyle + '）');
+      if (S.sentryOn) toast('進入 P 檔：雙螢幕點亮哨兵戒備（樣式 ' + S.sentryStyle + '）');
       else toast('排入 P 檔：儀表顯示「神盾 未開啟」（切入 D 檔自動啟動）');
     } else if (nextGear === 'R') {
       S.speed = Math.min(S.speed, 18);
@@ -238,6 +251,7 @@
         toast('排入 N 檔：保留環景畫面待命');
       }
     }
+    syncCenterSentry();
     renderCenterTheme();
   }
 
@@ -289,6 +303,11 @@
     const gBtn = document.getElementById('btnSurrGuides');
     gBtn.textContent = `動態導引線：${S.surroundGuides ? '開' : '關'}`;
     gBtn.classList.toggle('on', S.surroundGuides);
+    const pBtn = document.getElementById('btnSurrPark');
+    if (pBtn) {
+      pBtn.textContent = S.parkGuideOn ? '🅿 停車導引：開啟' : '🅿 互動停車導引';
+      pBtn.classList.toggle('on', S.parkGuideOn);
+    }
   }
 
   // ==================== 1:1 SURROUND COCKPIT LIVE CANVASES (v0.28.58!) ====================
@@ -308,8 +327,8 @@
 
     // Draw realistic camera background
     const camImg = S.surroundCam === 'rear' ? IMG.simRear :
-                   S.surroundCam === 'front' ? IMG.simRear :
-                   (S.surroundCam === 'left' || S.surroundCam === 'right') ? IMG.simBvm : IMG.simRear;
+                   S.surroundCam === 'front' ? IMG.simFront :
+                   (S.surroundCam === 'left' || S.surroundCam === 'right') ? IMG.simBvm : IMG.simFront;
     if (camImg && camImg.complete && camImg.naturalWidth > 0) {
       tctx.save();
       if (S.surroundCam === 'right') {
@@ -457,6 +476,43 @@
     bctx.fillStyle = '#6ee7b7';
     bctx.font = 'bold 10px sans-serif';
     bctx.fillText('鳥瞰 · 6×9m 1:1', 12, 19);
+
+    // PR #34 Stage 1A Interactive Parking Guide overlay on bird's-eye canvas
+    if (S.parkGuideOn) {
+      const tgt = S.parkTarget || { x: BW * 0.25, y: BH * 0.72 };
+      const bx = Math.max(8, Math.min(BW - 62, tgt.x - 27));
+      const by = Math.max(30, Math.min(BH - 98, tgt.y - 36));
+      bctx.save();
+      bctx.fillStyle = 'rgba(16,185,129,0.22)';
+      bctx.strokeStyle = '#34d399';
+      bctx.lineWidth = 2;
+      bctx.setLineDash([5, 3]);
+      roundRectPath(bctx, bx, by, 54, 72, 7);
+      bctx.fill();
+      bctx.stroke();
+      // Planned reverse path from rear axle to target bay
+      bctx.strokeStyle = '#38bdf8';
+      bctx.lineWidth = 2.6;
+      bctx.setLineDash([6, 4]);
+      bctx.beginPath();
+      bctx.moveTo(BW / 2, carY + carH - 18);
+      bctx.quadraticCurveTo(BW / 2, by + 36, bx + 27, by + 36);
+      bctx.stroke();
+      bctx.setLineDash([]);
+      bctx.fillStyle = '#6ee7b7';
+      bctx.font = 'bold 11px sans-serif';
+      bctx.textAlign = 'center';
+      bctx.fillText('P 目標', bx + 27, by + 40);
+      // Bottom guidance banner
+      const dirHint = (bx + 27) < BW / 2 ? '向左打到底倒車' : '向右打到底倒車';
+      bctx.fillStyle = 'rgba(6,78,59,0.92)';
+      roundRectPath(bctx, 6, BH - 26, BW - 12, 20, 5);
+      bctx.fill();
+      bctx.fillStyle = '#a7f3d0';
+      bctx.font = 'bold 9.5px sans-serif';
+      bctx.fillText(`階段1A · ${dirHint}`, BW / 2, BH - 12.5);
+      bctx.restore();
+    }
   }
 
   // ==================== 12.3" DIGITAL INSTRUMENT CLUSTER (60 FPS CANVAS) ====================
@@ -835,11 +891,25 @@
     c.textAlign = 'left'; c.fillStyle = '#cbd5e1'; c.font = 'bold 15px sans-serif';
     c.fillText(`24.5°C  ·  ${hm}`, 362, H - 30);
 
-    // ADAS pill
+    // ADAS pill (PR #34: distinct amber pause/overheat vs red FCW / flashing AEB warning!)
     c.textAlign = 'center';
-    c.fillStyle = S.accMode > 0 ? '#6ee7b7' : '#64748b';
-    c.font = 'bold 15px sans-serif';
-    c.fillText(`${ACC_NAMES[S.accMode]}${S.lkaOn ? ' · 車道置中 ▰▰▰▱' : ''}`, 640, H - 30);
+    if (S.adasWarn === 1) {
+      c.fillStyle = '#fbbf24';
+      c.font = 'bold 14.5px sans-serif';
+      c.fillText('⚠ ADAS 暫停／異常（日曬高溫）', 640, H - 30);
+    } else if (S.adasWarn === 2) {
+      c.fillStyle = '#f87171';
+      c.font = 'bold 15px sans-serif';
+      c.fillText('⚠ 前方碰撞預警 · 請減速', 640, H - 30);
+    } else if (S.adasWarn === 3) {
+      c.fillStyle = S.blinkOn ? '#ef4444' : '#fca5a5';
+      c.font = '900 15.5px sans-serif';
+      c.fillText('⚠ AEB 緊急煞車作動中！', 640, H - 30);
+    } else {
+      c.fillStyle = S.accMode > 0 ? '#6ee7b7' : '#64748b';
+      c.font = 'bold 15px sans-serif';
+      c.fillText(`${ACC_NAMES[S.accMode]}${S.lkaOn ? ' · 車道置中 ▰▰▰▱' : ''}`, 640, H - 30);
+    }
 
     // P R N D gear strip
     ['P', 'R', 'N', 'D'].forEach((g, idx) => {
@@ -1079,8 +1149,64 @@
 
   function drawSentryCluster(c, W, H) {
     const pulse = 0.5 + 0.5 * Math.sin(S.t * 3.0);
-    if (S.sentryStyle === 'A') {
+    if (S.sentryStyle === 'E') {
+      // PR #34 Style E: STARK INDUSTRIES MARK 85 J.A.R.V.I.S. 12.3" HUD
+      c.fillStyle = '#050810'; c.fillRect(0, 0, W, H);
+      const rg = c.createRadialGradient(W / 2, H * 0.48, 20, W / 2, H * 0.48, 340);
+      rg.addColorStop(0, `rgba(56,189,248,${0.26 + pulse * 0.14})`);
+      rg.addColorStop(0.55, 'rgba(185,28,28,0.14)');
+      rg.addColorStop(1, 'rgba(5,8,16,0)');
+      c.fillStyle = rg; c.fillRect(0, 0, W, H);
+      // Rotating J.A.R.V.I.S. HUD arcs
+      c.save();
+      c.translate(W / 2, H * 0.47);
+      [112, 146, 178].forEach((r, idx) => {
+        c.save();
+        c.rotate(S.t * (idx % 2 === 0 ? 0.45 : -0.32) + idx);
+        c.strokeStyle = idx === 1 ? 'rgba(251,191,36,0.58)' : 'rgba(56,189,248,0.68)';
+        c.lineWidth = idx === 0 ? 3.5 : 2;
+        c.setLineDash(idx === 1 ? [38, 18] : [65, 22]);
+        c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke();
+        c.restore();
+      });
+      c.setLineDash([]);
+      // Glowing Arc Reactor core
+      const ag = c.createRadialGradient(0, 0, 4, 0, 0, 56);
+      ag.addColorStop(0, '#ffffff');
+      ag.addColorStop(0.32, '#7dd3fc');
+      ag.addColorStop(0.72, `rgba(14,165,233,${0.55 + pulse * 0.3})`);
+      ag.addColorStop(1, 'rgba(14,165,233,0)');
+      c.fillStyle = ag;
+      c.beginPath(); c.arc(0, 0, 56, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = '#bae6fd'; c.lineWidth = 3;
+      c.beginPath(); c.arc(0, 0, 40, 0, Math.PI * 2); c.stroke();
+      c.restore();
+      // Left & Right J.A.R.V.I.S. Telemetry Cards
+      c.fillStyle = 'rgba(8,20,36,0.84)';
+      roundRectPath(c, 42, 92, 330, 260, 16); c.fill();
+      roundRectPath(c, W - 372, 92, 330, 260, 16); c.fill();
+      c.strokeStyle = 'rgba(56,189,248,0.52)'; c.lineWidth = 1.6; c.stroke();
+      c.textAlign = 'left';
+      c.fillStyle = '#38bdf8'; c.font = 'bold 14px sans-serif'; c.fillText('J.A.R.V.I.S. // MARK 85 SENTRY', 66, 130);
+      c.fillStyle = '#f87171'; c.font = '900 28px sans-serif'; c.fillText('● TARGET TRACKING', 66, 178);
+      c.fillStyle = '#e2e8f0'; c.font = 'bold 18px sans-serif';
+      c.fillText(`AZIMUTH  ${Math.round(S.gazeX * 45)}°   PITCH  ${Math.round(-S.gazeY * 18)}°`, 66, 226);
+      c.fillStyle = '#7dd3fc'; c.font = '15px sans-serif';
+      c.fillText('4× 魚眼即時鎖定 · 15.6" 中控轉頭警戒中', 66, 272);
+      c.fillStyle = '#fbbf24'; c.font = 'bold 15px sans-serif';
+      c.fillText('HEXAGON DSP · 14.3ms AI ACTIVE', 66, 316);
+      c.textAlign = 'right';
+      c.fillStyle = '#fbbf24'; c.font = 'bold 14px sans-serif'; c.fillText('ARC REACTOR POWER', W - 66, 130);
+      c.fillStyle = '#ffffff'; c.font = '900 42px sans-serif'; c.fillText(`${S.soc}%`, W - 66, 188);
+      c.fillStyle = '#7dd3fc'; c.font = 'bold 22px sans-serif'; c.fillText(`${Math.round(S.soc * S.kmPerPct)} km RANGE`, W - 66, 232);
+      c.fillStyle = '#34d399'; c.font = 'bold 17px sans-serif'; c.fillText('● GT6 48°C · 四門已上鎖', W - 66, 286);
+      c.fillStyle = '#94a3b8'; c.font = '14px sans-serif'; c.fillText('移動中控畫面游標可測試即時轉頭', W - 66, 322);
+      c.textAlign = 'center';
+      c.fillStyle = '#e0f2fe'; c.font = '900 22px sans-serif';
+      c.fillText('STARK SENTRY PROTOCOL · DUAL SCREEN', W / 2, H - 36);
+    } else if (S.sentryStyle === 'A') {
       c.fillStyle = '#020306'; c.fillRect(0, 0, W, H);
+      const gx = S.gazeX * 18, gy = S.gazeY * 12;
       const rg = c.createRadialGradient(W / 2, H * 0.45, 20, W / 2, H * 0.45, 260);
       rg.addColorStop(0, `rgba(255,36,56,${0.48 + pulse * 0.2})`);
       rg.addColorStop(1, 'rgba(2,3,6,0)');
@@ -1091,13 +1217,13 @@
       });
       c.fillStyle = '#0e131b'; c.beginPath(); c.arc(W / 2, H * 0.45, 102, 0, Math.PI * 2); c.fill();
       c.strokeStyle = '#ff2438'; c.lineWidth = 5; c.stroke();
-      const cg = c.createRadialGradient(W / 2, H * 0.45, 4, W / 2, H * 0.45, 58);
+      const cg = c.createRadialGradient(W / 2 + gx, H * 0.45 + gy, 4, W / 2 + gx * 0.5, H * 0.45 + gy * 0.5, 58);
       cg.addColorStop(0, '#fff5f5'); cg.addColorStop(0.28, '#ff2a3c'); cg.addColorStop(1, '#26060b');
-      c.fillStyle = cg; c.beginPath(); c.arc(W / 2, H * 0.45, 58, 0, Math.PI * 2); c.fill();
+      c.fillStyle = cg; c.beginPath(); c.arc(W / 2 + gx * 0.4, H * 0.45 + gy * 0.4, 58, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#fff'; c.font = '900 34px sans-serif'; c.textAlign = 'center';
-      c.fillText('SENTRY MODE', W / 2, H - 72);
+      c.fillText('HAL-9000 SENTRY MODE', W / 2, H - 72);
       c.fillStyle = '#b8c7d6'; c.font = '18px sans-serif';
-      c.fillText('360° 四鏡頭哨兵監控錄影中（點擊 n7 Pro 可切 A/B/C/D）', W / 2, H - 36);
+      c.fillText('360° 四鏡頭雙螢幕紅眼追蹤中（可於 n7 Pro 切換樣式 E / A / B / C / D）', W / 2, H - 36);
     } else if (S.sentryStyle === 'B') {
       c.fillStyle = '#040a12'; c.fillRect(0, 0, W, H);
       const r = 185;
@@ -1149,8 +1275,43 @@
     let rpmK = !S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
       Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2);
 
+    // Check PR #34 1.25s Cubic Ease-Out bidirectional zoom morph (map_around <-> around_full)
+    let morphProgress = -1;
+    if (S.aroundMorphStart > 0) {
+      const elapsed = performance.now() - S.aroundMorphStart;
+      if (elapsed >= 1250) {
+        S.aroundMorphStart = 0;
+      } else {
+        const raw = Math.max(0, Math.min(1, elapsed / 1250));
+        const eased = 1 - Math.pow(1 - raw, 3);
+        morphProgress = S.aroundMorphTo === 'around_full' ? eased : (1 - eased);
+      }
+    }
+
     if (S.gear === 'P' && S.sentryOn) {
       drawSentryCluster(ctx, W, H);
+    } else if (morphProgress >= 0) {
+      // Smoothly zoom 3D AroundView card between (284,196,278,198) and full screen (0,0,W,H)
+      drawAnimatedMap(ctx, 0, 0, W, H);
+      const ax = 284 * (1 - morphProgress);
+      const ay = 196 * (1 - morphProgress);
+      const aw = 278 + (W - 278) * morphProgress;
+      const ah = 198 + (H - 198) * morphProgress;
+      const rr = 14 * (1 - morphProgress);
+      ctx.save();
+      roundRectPath(ctx, ax, ay, aw, ah, rr); ctx.clip();
+      const bend = (S.steerDeg / 450) * 180;
+      if (IMG.around3d && IMG.around3d.complete) {
+        ctx.drawImage(IMG.around3d, ax - 40 + bend * 0.25, ay, aw + 80, ah);
+      }
+      ctx.restore();
+      if (rr > 1) {
+        ctx.strokeStyle = `rgba(56,189,248,${(0.85 * (1 - morphProgress)).toFixed(2)})`;
+        ctx.lineWidth = 2.4;
+        roundRectPath(ctx, ax, ay, aw, ah, rr); ctx.stroke();
+      }
+      drawCommonHud(ctx, W, H, false);
+      drawTopStripsAndBvm(ctx, W, H);
     } else if (S.clusterMode === 'racing') {
       rpmK = drawRacingHud(ctx, W, H);
       drawTopStripsAndBvm(ctx, W, H);
@@ -1408,7 +1569,68 @@
 
     const glowColor = S.charging ? 'rgba(52,211,153,0.34)' :
                       S.centerTheme === 'D' ? `${DRIVE_COLORS[S.driveMode]}44` :
-                      S.lightMode >= 2 ? 'rgba(56,189,248,0.28)' : 'rgba(244,63,94,0.20)';
+                      S.lightMode >= 2 ? 'rgba(56,189,248,0.32)' : 'rgba(244,63,94,0.20)';
+
+    // Exact port of CenterCarLights.kt (1000x544 normalized car studio artwork coordinates)
+    const buildHeroCarHtml = (isRear, maxW, extraStyle = '') => {
+      const pos = S.lightMode >= 1 ? 1 : 0;   // 小燈 / 日行燈 / 尾燈
+      const beam = S.lightMode >= 2 ? 1 : 0;  // 近燈 / 自動頭燈投射光束
+      const fog = S.rearFog ? 1 : 0;          // 後霧燈
+      const src = isRear ? 'assets/home_n7_car_rear_34_cutout.png' : 'assets/home_n7_car_front_34_cutout.png';
+      const uid = isRear ? 'clRear' : 'clFront';
+      const underSvg = isRear
+        ? `<svg class="hero-car-lights-under" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <radialGradient id="${uid}GBeam" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#c8e6ff" stop-opacity="0.72"/><stop offset="45%" stop-color="#64b4ff" stop-opacity="0.28"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}GTail" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ff2035" stop-opacity="0.58"/><stop offset="60%" stop-color="#ff1028" stop-opacity="0.22"/><stop offset="100%" stop-color="#ff1028" stop-opacity="0"/></radialGradient>
+            </defs>
+            ${beam ? `<ellipse cx="60" cy="260" rx="220" ry="150" fill="url(#${uid}GBeam)"/>` : ''}
+            ${pos ? `<ellipse cx="790" cy="452" rx="195" ry="52" fill="url(#${uid}GTail)"/>` : ''}
+          </svg>`
+        : `<svg class="hero-car-lights-under" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <radialGradient id="${uid}Floor" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#dceeff" stop-opacity="0.78"/><stop offset="45%" stop-color="#78baff" stop-opacity="0.34"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+            </defs>
+            ${beam ? `
+              <ellipse cx="110" cy="490" rx="310" ry="72" fill="url(#${uid}Floor)"/>
+              <ellipse cx="330" cy="512" rx="330" ry="74" fill="url(#${uid}Floor)"/>
+              <ellipse cx="110" cy="300" rx="260" ry="170" fill="url(#${uid}Floor)" opacity="0.65"/>` : ''}
+          </svg>`;
+
+      const overSvg = isRear
+        ? `<svg class="hero-car-lights-over" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="7"/></filter>
+              <radialGradient id="${uid}Fog" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#fff0f2" stop-opacity="0.98"/><stop offset="32%" stop-color="#ff2235" stop-opacity="0.92"/><stop offset="100%" stop-color="#ff0018" stop-opacity="0"/></radialGradient>
+              <radialGradient id="${uid}Peek" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="45%" stop-color="#a8dcff" stop-opacity="0.55"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+            </defs>
+            ${pos ? `
+              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ff1830" stroke-width="22" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}Blur)" opacity="0.92"/>
+              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ff4055" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M622,217 L735,240 L912,206" fill="none" stroke="#ffd8dc" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+            ${beam ? `<circle cx="157" cy="203" r="46" fill="url(#${uid}Peek)"/>` : ''}
+            ${fog ? `<ellipse cx="758" cy="364" rx="58" ry="30" fill="url(#${uid}Fog)"/>` : ''}
+          </svg>`
+        : `<svg class="hero-car-lights-over" viewBox="0 0 1000 544" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <filter id="${uid}Blur"><feGaussianBlur stdDeviation="6"/></filter>
+              <radialGradient id="${uid}Lamp" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#ffffff" stop-opacity="1"/><stop offset="28%" stop-color="#d8f0ff" stop-opacity="0.88"/><stop offset="65%" stop-color="#60b8ff" stop-opacity="0.34"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+            </defs>
+            ${pos ? `
+              <path d="M350,262 L492,229" fill="none" stroke="#58b8ff" stroke-width="14" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.85"/>
+              <path d="M350,262 L492,229" fill="none" stroke="#eaf8ff" stroke-width="4.2" stroke-linecap="round"/>
+              <path d="M163,228 L200,240" fill="none" stroke="#58b8ff" stroke-width="12" stroke-linecap="round" filter="url(#${uid}Blur)" opacity="0.85"/>
+              <path d="M163,228 L200,240" fill="none" stroke="#eaf8ff" stroke-width="3.8" stroke-linecap="round"/>` : ''}
+            ${beam ? `
+              <circle cx="177" cy="242" r="56" fill="url(#${uid}Lamp)"/>
+              <circle cx="404" cy="250" r="68" fill="url(#${uid}Lamp)"/>
+              <circle cx="441" cy="244" r="56" fill="url(#${uid}Lamp)"/>
+              <ellipse cx="177" cy="242" rx="115" ry="7" fill="#d8f0ff" opacity="0.65" filter="url(#${uid}Blur)"/>
+              <ellipse cx="418" cy="248" rx="135" ry="8" fill="#d8f0ff" opacity="0.72" filter="url(#${uid}Blur)"/>` : ''}
+          </svg>`;
+
+      return `<div class="hero-car-box" style="max-width:${maxW}px; ${extraStyle}">${underSvg}<img src="${src}" alt="Luxgen n7">${overSvg}</div>`;
+    };
 
     if (S.centerTheme === 'A') {
       vp.innerHTML = `
@@ -1423,16 +1645,17 @@
               <div style="height:5px; background:#1e293b; border-radius:99px; margin:5px 0; overflow:hidden;"><div style="width:${S.soc}%; height:100%; background:${S.charging ? '#34d399' : 'linear-gradient(90deg,#06b6d4,#67e8f9)'};"></div></div>
               <div style="font-size:9px; color:${S.charging ? '#34d399' : '#94a3b8'};">${S.charging ? '⚡ 充電中 +10.8 kW · 預計 18:10' : `電量 ${S.soc}% · 總里程 ${S.odo.toLocaleString()} km`}</div>
             </div>
-            <div style="display:flex; flex-direction:column; gap:3.5px;">
+            <div style="display:flex; flex-direction:column; gap:3px;">
               <span class="status-pill ${S.doorLocked ? '' : 'warn'}" data-act="lock">● ${S.doorLocked ? '已上鎖' : '未上鎖'}</span>
               <span class="status-pill ${S.doorOpen ? 'warn' : ''}" data-act="door">● ${S.doorOpen ? '車門未關' : '車門全閉'}</span>
               <span class="status-pill sky">● ${S.gear} 檔</span>
               <span class="status-pill">● 胎壓正常</span>
+              <span class="status-pill" data-act="gt6Probe" title="點擊重新探測 GT6">● GT6 ${S.gt6Status}</span>
             </div>
           </div>
           <div class="hero-car-stage" style="min-height:92px;">
             <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 65%, ${glowColor}, transparent 72%);"></div>
-            <img src="assets/home_n7_car_rear_34_cutout.png" alt="n7" style="max-height:106px;">
+            ${buildHeroCarHtml(true, 198)}
           </div>
           ${buildRound8Html()}
           <div class="glass">${mediaHtml}${dockHtml}</div>
@@ -1481,7 +1704,7 @@
           </div>
           <div class="hero-car-stage" style="min-height:84px;">
             <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 65%, ${glowColor}, transparent 72%);"></div>
-            <img src="assets/home_n7_car_front_34_cutout.png" alt="n7" style="max-height:96px;">
+            ${buildHeroCarHtml(false, 186)}
           </div>
           ${buildRound8Html()}
           <div style="display:grid; grid-template-columns:0.95fr 1.05fr; gap:6px;">
@@ -1603,7 +1826,7 @@
             <div style="position:absolute; right:8px; top:2px; width:64px; height:64px; border-radius:50%; border:3.5px solid ${dCol}; background:rgba(7,11,18,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
               <strong style="font-size:12.5px;">48°C</strong><span style="font-size:7.5px; color:#fda4af;">${S.sentryOn ? '哨兵開' : '待命'}</span>
             </div>
-            <img src="assets/home_n7_car_front_34_cutout.png" alt="n7" style="margin-top:20px; max-height:102px;">
+            ${buildHeroCarHtml(false, 190, 'margin-top:18px;')}
           </div>
           ${buildPill8Html()}
           <div class="glass" style="border-color:${dCol}66;">${mediaHtml}${dockHtml}</div>
@@ -1673,6 +1896,15 @@
     });
     vp.querySelectorAll('[data-app]').forEach(el => {
       el.onclick = () => openFloatingApp(el.dataset.app);
+    });
+    // Allow horizontal wheel scrolling on single-row A/B quick buttons
+    vp.querySelectorAll('.round-q-row').forEach(row => {
+      row.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          row.scrollLeft += e.deltaY;
+          e.preventDefault();
+        }
+      }, { passive: false });
     });
   }
 
@@ -1814,16 +2046,94 @@
       S.fan = Math.min(9, S.fan + 1); updateBottomBar();
     } else if (act === 'fanDn') {
       S.fan = Math.max(0, S.fan - 1); updateBottomBar();
+    } else if (act === 'gt6Probe') {
+      S.gt6Status = '探測中';
+      renderCenterTheme();
+      toast('● 正在重新探測 GT6 橋接模組...');
+      setTimeout(() => {
+        S.gt6Status = '正常';
+        renderCenterTheme();
+        toast('● GT6 橋接正常（24 FPS 四鏡頭串流在線 · 48°C）');
+      }, 650);
+      return;
     }
     renderCenterTheme();
     if (document.getElementById('n7PanelOverlay').classList.contains('show')) renderN7Panel();
   }
 
   function setClusterMode(m) {
+    const prev = S.clusterMode;
+    if ((prev === 'map_around' && m === 'around_full') || (prev === 'around_full' && m === 'map_around')) {
+      S.aroundMorphFrom = prev;
+      S.aroundMorphTo = m;
+      S.aroundMorphStart = performance.now();
+    } else {
+      S.aroundMorphStart = 0;
+    }
     S.clusterMode = m;
     document.querySelectorAll('#clusterModeTabs .c-tab').forEach(b => {
       b.classList.toggle('on', b.dataset.cmode === m);
     });
+  }
+
+  // ==================== PR #34 DUAL-SCREEN CENTER SENTRY (IRON MAN MARK 85 / HAL-9000) ====================
+  let renderedCenterSentryStyle = null;
+  function syncCenterSentry() {
+    const ov = document.getElementById('centerSentryOverlay');
+    const stage = document.getElementById('sentryStage');
+    const shouldShow = S.gear === 'P' && S.sentryOn && (S.sentryStyle === 'E' || S.sentryStyle === 'A');
+    if (!shouldShow) {
+      ov.classList.remove('show');
+      renderedCenterSentryStyle = null;
+      return;
+    }
+    ov.classList.add('show');
+    document.getElementById('btnSentryIron').style.borderColor = S.sentryStyle === 'E' ? '#38bdf8' : '';
+    document.getElementById('btnSentryHal').style.borderColor = S.sentryStyle === 'A' ? '#f43f5e' : '';
+    if (renderedCenterSentryStyle === S.sentryStyle) {
+      updateSentryGazeDom();
+      return;
+    }
+    renderedCenterSentryStyle = S.sentryStyle;
+    if (S.sentryStyle === 'E') {
+      stage.style.background = 'radial-gradient(circle at 50% 44%, #10253a 0%, #04070d 76%)';
+      stage.innerHTML = `
+        <div style="position:relative; width:100%; height:100%; display:flex; align-items:flex-end; justify-content:center; overflow:hidden;">
+          <img src="assets/sentry_ironman_torso.jpg" alt="Iron Man Torso" style="width:94%; max-height:84%; object-fit:contain; filter:drop-shadow(0 0 28px rgba(56,189,248,0.22)); pointer-events:none; user-select:none;">
+          <div class="ironman-reactor"></div>
+          <div id="ironHeadWrap" style="position:absolute; top:11%; width:46%; max-width:176px; transform-style:preserve-3d; transition:transform 0.08s ease-out; pointer-events:none;">
+            <img src="assets/sentry_ironman_head.png" alt="Iron Man Head" style="width:100%; display:block; filter:drop-shadow(0 12px 24px rgba(0,0,0,0.85)); user-select:none;">
+          </div>
+          <div style="position:absolute; top:10px; left:12px; font-size:9px; font-weight:800; color:#7dd3fc; letter-spacing:0.12em;">MARK 85 · 雙螢幕哨兵</div>
+          <div style="position:absolute; top:10px; right:12px; font-size:9px; font-weight:800; color:#f87171;">● REC 360°</div>
+        </div>`;
+    } else {
+      stage.style.background = 'radial-gradient(circle at 50% 48%, #28060c 0%, #020306 72%)';
+      stage.innerHTML = `
+        <div style="position:relative; width:230px; height:230px; border-radius:50%; border:7px solid #ff2438; background:radial-gradient(circle,#1c0509,#06080c); box-shadow:0 0 65px rgba(255,36,56,0.48), inset 0 0 38px rgba(255,36,56,0.35); display:flex; align-items:center; justify-content:center;">
+          <div id="halPupil" style="width:112px; height:112px; border-radius:50%; background:radial-gradient(circle at 46% 44%, #fff6f6 0%, #ff2a3c 32%, #52040d 72%, #180205 100%); box-shadow:0 0 36px #ff2438; transition:transform 0.08s ease-out;"></div>
+        </div>
+        <div style="position:absolute; bottom:24px; font-size:15px; font-weight:900; letter-spacing:0.22em; color:#fecdd3;">HAL-9000 SENTRY</div>`;
+    }
+    updateSentryGazeDom();
+  }
+
+  function updateSentryGazeDom() {
+    if (!document.getElementById('centerSentryOverlay').classList.contains('show')) return;
+    const head = document.getElementById('ironHeadWrap');
+    if (head) {
+      head.style.transform = `translateX(${(S.gazeX * 16).toFixed(1)}px) translateY(${(S.gazeY * 6).toFixed(1)}px) rotateY(${(S.gazeX * 26).toFixed(1)}deg) rotateX(${(-S.gazeY * 12).toFixed(1)}deg)`;
+    }
+    const pupil = document.getElementById('halPupil');
+    if (pupil) {
+      pupil.style.transform = `translate(${(S.gazeX * 26).toFixed(1)}px, ${(S.gazeY * 22).toFixed(1)}px)`;
+    }
+    const txt = document.getElementById('sentryGazeTxt');
+    if (txt) {
+      txt.textContent = S.gazeHover
+        ? `● 鎖定目標（方位 ${Math.round(S.gazeX * 45)}°）`
+        : '● 360° 掃描中（移動游標／手指測試轉頭）';
+    }
   }
 
   function toggleSentry() {
@@ -1832,7 +2142,10 @@
     btn.textContent = `👁 哨兵：${S.sentryOn ? '開' : '關'}`;
     btn.classList.toggle('danger', S.sentryOn);
     btn.classList.toggle('active', S.sentryOn);
-    toast(S.sentryOn ? (S.gear === 'P' ? `四鏡頭哨兵已啟動：12.3" 儀表切換為哨兵樣式 ${S.sentryStyle}` : '四鏡頭哨兵已預約：切入 P 檔自動點亮哨兵儀表') : '四鏡頭哨兵已關閉');
+    const sLabel = S.sentryStyle === 'E' ? '鋼鐵人 Mark 85 雙螢幕互動哨兵' :
+                   S.sentryStyle === 'A' ? 'HAL-9000 雙螢幕紅眼哨兵' : `哨兵樣式 ${S.sentryStyle}`;
+    toast(S.sentryOn ? (S.gear === 'P' ? `四鏡頭哨兵已啟動：${sLabel}` : '四鏡頭哨兵已預約：切入 P 檔自動點亮雙螢幕哨兵') : '四鏡頭哨兵已關閉');
+    syncCenterSentry();
     renderCenterTheme();
   }
 
@@ -1910,7 +2223,6 @@
       list.innerHTML =
         row('12.3" 儀表駕駛樣式', '在 全螢幕地圖 / 地圖+周圍 / 置中雙欄 / 賽車雙指針 間切換', '切換樣式', true, 'p_cstyle') +
         row('儀表實車車體樣式', `目前：${S.carStyle === 2 ? '樣式 2（5 座俯視）' : '樣式 3（高角度立體車尾）'}`, `樣式 ${S.carStyle}`, true, 'p_carstyle') +
-        row('哨兵儀表專屬樣式（A–D）', `目前：樣式 ${S.sentryStyle}（P 檔開哨兵自動點亮）`, `樣式 ${S.sentryStyle}`, S.sentryOn, 'p_sstyle') +
         row('雙螢幕開機迎賓特效', `目前：${WELCOME_ANIMS[S.welcomeAnimIdx].name} ＋ ${WELCOME_ANIMS[S.welcomeAnimIdx].sound}`, '▶ 預覽', true, 'p_welcome', 'mint') +
         row('READY 起動雙螢幕光效＆音效', `目前音效：${S.readySound}（P 檔換檔／踩煞車自動觸發）`, '▶ 試看', S.readyShowOn, 'p_readyPreview', 'mint') +
         row('切換 READY 起動音效', 'R1 光能展開 / R2 清亮雙音 / R3 低沉脈衝 / 靜音', S.readySound, S.readySound !== 'OFF', 'p_readySound');
@@ -1923,16 +2235,20 @@
         row('車外大聲公＆台灣真人語音', '全檔位皆可播放、換檔不中斷（點右側立即播報）', '📢 試播', true, 'p_avasSpeak') +
         row('內建鎖車音效（免裝 LockSound）', `夜間降低音量：${S.lockNightMode ? '開' : '關'} · 支援上鎖／解鎖試聽`, '▶ 試聽', S.lockSoundOn, 'p_lockTest');
     } else if (S.activePanelCat === 'sentry') {
+      const sNames = { E: 'E 鋼鐵人', A: 'A HAL紅眼', B: 'B 雷達', C: 'C 極簡黑', D: 'D 雙環' };
       list.innerHTML =
         row('GT6 四鏡頭哨兵偵測', 'P 檔四魚眼 15–120cm 靠近＆三鏡碰撞偵測（免停 360）', S.sentryOn ? '偵測中' : '待機', S.sentryOn, 'p_sentry') +
+        row('雙螢幕哨兵樣式（E / A–D）', 'E 鋼鐵人 Mark 85 與 A HAL 紅眼支援中控即時轉頭／眼球追蹤', sNames[S.sentryStyle], true, 'p_sstyle', 'mint') +
         row('神盾測速照相警報模擬', '入 D 檔自動背景啟動並隱藏小圈圈，超速紅卡強提醒', S.aegisAlert ? '警報中' : '模擬', S.aegisAlert, 'p_aegis');
     } else if (S.activePanelCat === 'keys') {
       list.innerHTML =
         row('原廠語音「小納」減負開關', '停用立即省 ~20% CPU 與 600 MB 記憶體（OTA 前可恢復）', S.xiaonaDisabled ? '已停用' : '使用中', S.xiaonaDisabled, 'p_xiaona', 'mint') +
-        row('方向盤 TRIP / ★ 自訂鍵', 'TRIP：單切儀表/雙環景/長後鏡 · ★：單原廠/雙哨兵/長聲浪', '已啟用', true, 'p_keyhint') +
+        row('方向盤 TRIP / ★ 自訂鍵', 'TRIP：單擊1.25s縮放地圖⇄3D周圍 / 雙擊環景 / 長按後鏡', '已啟用', true, 'p_keyhint') +
         row('方向盤左右鍵串流切歌', 'Apple Music / Spotify / YT Music 短按切歌，長按原廠', '已啟用', true, 'p_skipTest');
     } else {
+      const adasLabels = ['正常', '高溫暫停', '碰撞預警', 'AEB急煞'];
       list.innerHTML =
+        row('儀表 ADAS 警示分類模擬', '依狀態區分黃色暫停／高溫，紅色碰撞預警與 AEB 閃爍', adasLabels[S.adasWarn], S.adasWarn > 0, 'p_adas') +
         row('停用「儀表投影設定」', '省 ~10% CPU，由 n7 Pro 接手巡檢並自動防反彈', S.projDisabled ? '已停用' : '使用中', S.projDisabled, 'p_proj', 'mint') +
         row('停用外部 LockSound', '省 單核 15%（整體 2%）CPU / 18MB RAM，聲浪降為 0.17s', S.lockSoundAppOff ? '已停用' : '使用中', S.lockSoundAppOff, 'p_lockoff', 'mint') +
         row('一鍵釋放記憶體', '清理背景導航與快取，同時保護神盾測速不中斷', '釋放', true, 'p_freeram') +
@@ -1949,9 +2265,16 @@
         else if (id === 'p_cstyle') { runAction('cycleCluster'); }
         else if (id === 'p_carstyle') { S.carStyle = S.carStyle === 2 ? 3 : 2; toast(`儀表車體切換為：樣式 ${S.carStyle}`); }
         else if (id === 'p_sstyle') {
-          const arr = ['A', 'B', 'C', 'D'];
-          S.sentryStyle = arr[(arr.indexOf(S.sentryStyle) + 1) % 4];
-          toast(`哨兵儀表切換為：樣式 ${S.sentryStyle}`);
+          const arr = ['E', 'A', 'B', 'C', 'D'];
+          const names = { E: 'E 鋼鐵人 Mark 85（雙螢幕）', A: 'A HAL-9000 紅眼（雙螢幕）', B: 'B 360 雷達', C: 'C OLED 極簡黑', D: 'D 雙環儀表' };
+          S.sentryStyle = arr[(arr.indexOf(S.sentryStyle) + 1) % arr.length];
+          syncCenterSentry();
+          toast(`哨兵樣式切換為：${names[S.sentryStyle]}`);
+        }
+        else if (id === 'p_adas') {
+          S.adasWarn = (S.adasWarn + 1) % 4;
+          const msgs = ['ADAS 恢復正常顯示', '模擬：⚠ ADAS 暫停／異常（日曬高溫，黃字）', '模擬：⚠ 前方碰撞預警（紅字）', '模擬：⚠ AEB 緊急煞車作動中（紅閃）'];
+          toast(msgs[S.adasWarn]);
         }
         else if (id === 'p_welcome') {
           S.welcomeAnimIdx = (S.welcomeAnimIdx + 1) % WELCOME_ANIMS.length;
@@ -2116,7 +2439,11 @@
     toast(`定速模式切換：${ACC_NAMES[S.accMode]}`);
   };
   bindSmartButton(document.getElementById('swTrip'), {
-    onSingle: () => runAction('cycleCluster'),
+    onSingle: () => {
+      const next = S.clusterMode === 'around_full' ? 'map_around' : 'around_full';
+      setClusterMode(next);
+      toast(next === 'around_full' ? 'TRIP 單擊：1.25s 縮放切換至「滿版 3D 周圍車輛」' : 'TRIP 單擊：1.25s 縮放返回「Google Maps＋3D 周圍」');
+    },
     onDouble: () => runAction('surround'),
     onLong: () => { S.stripRearOn = !S.stripRearOn; toast(`TRIP 長按：儀表長條後畫面 ${S.stripRearOn ? '開啟' : '關閉'}`); },
   });
@@ -2207,6 +2534,45 @@
     b.onclick = () => { S.surroundCam = b.dataset.scam; syncSurroundButtons(); };
   });
   document.getElementById('btnSurrGuides').onclick = () => { S.surroundGuides = !S.surroundGuides; syncSurroundButtons(); };
+  document.getElementById('btnSurrPark').onclick = () => {
+    S.parkGuideOn = !S.parkGuideOn;
+    if (S.parkGuideOn && !S.parkTarget) S.parkTarget = { x: 52, y: 194 };
+    syncSurroundButtons();
+    toast(S.parkGuideOn ? '🅿 階段 1A 互動停車導引已開啟（可點擊鳥瞰圖任意車位重設目標）' : '🅿 互動停車導引已關閉');
+  };
+  document.getElementById('surrBirdCanvas').addEventListener('click', (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * e.currentTarget.width;
+    const y = ((e.clientY - rect.top) / rect.height) * e.currentTarget.height;
+    S.parkGuideOn = true;
+    S.parkTarget = { x, y };
+    syncSurroundButtons();
+    toast('🅿 已鎖定鳥瞰目標車位：規劃倒車軌跡與方向盤建議');
+  });
+
+  // PR #34 Dual-Screen Center Sentry gaze tracking & controls
+  const sentryStageEl = document.getElementById('sentryStage');
+  const updateGazeFromEvent = (e) => {
+    const r = sentryStageEl.getBoundingClientRect();
+    S.gazeHover = true;
+    S.gazeX = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    S.gazeY = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+    updateSentryGazeDom();
+  };
+  sentryStageEl.addEventListener('pointermove', updateGazeFromEvent);
+  sentryStageEl.addEventListener('pointerdown', updateGazeFromEvent);
+  sentryStageEl.addEventListener('pointerleave', () => { S.gazeHover = false; });
+  document.getElementById('btnSentryIron').onclick = () => {
+    S.sentryStyle = 'E';
+    syncCenterSentry();
+    toast('已切換為：鋼鐵人 Mark 85 雙螢幕互動哨兵');
+  };
+  document.getElementById('btnSentryHal').onclick = () => {
+    S.sentryStyle = 'A';
+    syncCenterSentry();
+    toast('已切換為：HAL-9000 雙螢幕紅眼哨兵');
+  };
+  document.getElementById('btnSentryExit').onclick = () => toggleSentry();
   document.getElementById('btnSurrExtend').onclick = () => {
     if (S.gear === 'D') {
       openSurround('front', (S.surroundCountdown || 0) + 5);
@@ -2239,11 +2605,11 @@
     b.onclick = () => openFloatingApp(b.dataset.dapp);
   });
 
-  // Self-Built 9-Slot Bottom Bar
+  // Self-Built 9-Slot Bottom Bar (PR #34: 🚗 opens 1:1 Surround!)
   document.querySelectorAll('#bottomBar .bb-slot').forEach(b => {
     b.onclick = () => {
       const k = b.dataset.bb;
-      if (k === 'car') { document.getElementById('n7PanelOverlay').classList.toggle('show'); renderN7Panel(); }
+      if (k === 'car') { runAction('surround'); }
       else if (k === 'music') openFloatingApp('music');
       else if (k === 'ac') { S.ac = !S.ac; updateBottomBar(); renderCenterTheme(); }
       else if (k === 'tl') { S.tempL = S.tempL >= 28 ? 18 : S.tempL + 0.5; updateBottomBar(); renderCenterTheme(); }
@@ -2299,6 +2665,13 @@
 
     if (S.playing) {
       S.trackProg = (S.trackProg + dt * 0.0045) % 1;
+    }
+
+    // Autonomous sentry gaze scan when idle (stops immediately when user moves cursor/finger)
+    if (S.gear === 'P' && S.sentryOn && !S.gazeHover) {
+      S.gazeX = Math.sin(S.t * 0.85) * 0.72;
+      S.gazeY = Math.sin(S.t * 0.55) * 0.28;
+      updateSentryGazeDom();
     }
 
     renderClusterFrame();

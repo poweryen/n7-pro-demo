@@ -383,26 +383,46 @@ html, body {
 .status-pill.sky { background: #0e243a; color: #7dd3fc; border-color: rgba(56, 189, 248, 0.5); }
 
 .hero-car-stage {
-  position: relative; flex: 1; min-height: 110px;
+  position: relative; flex: 1; min-height: 112px;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   border-radius: 12px;
 }
-.hero-car-stage img {
-  width: 92%; max-height: 132px; object-fit: contain; position: relative; z-index: 2;
-  transition: filter 0.25s;
+.hero-car-box {
+  position: relative; width: 94%; max-width: 310px; aspect-ratio: 1000 / 544;
+  display: flex; align-items: center; justify-content: center; z-index: 2;
 }
+.hero-car-box img, .hero-car-box img.car-base {
+  width: 100%; height: 100%; object-fit: contain; display: block; position: relative; z-index: 2;
+}
+.hero-car-lights-under, .hero-car-lights-over {
+  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+.hero-car-lights-under { z-index: 1; }
+.hero-car-lights-over { z-index: 3; mix-blend-mode: screen; }
 .hero-car-glow {
   position: absolute; inset: 0; pointer-events: none; transition: background 0.3s;
 }
 
-.round-q-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px 4px; }
-.round-q-row.cols6 { grid-template-columns: repeat(4, 1fr); }
+/* Single Horizontal Row for Theme A & B (all 8 buttons in one clean row, horizontally scrollable on narrow viewports) */
+.round-q-row {
+  display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: 3px;
+  overflow-x: auto; overflow-y: hidden;
+  padding: 2px 1px 3px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.45) transparent;
+}
+.round-q-row::-webkit-scrollbar { height: 3px; }
+.round-q-row::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.45); border-radius: 99px; }
 .rq-btn {
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  flex: 1 0 41px;
+  display: flex; flex-direction: column; align-items: center; gap: 2.5px;
   background: transparent; border: none; color: #94a3b8; cursor: pointer;
+  padding: 0;
 }
 .rq-circle {
-  width: 31px; height: 31px; border-radius: 50%; background: #141d2d;
+  width: 32px; height: 32px; border-radius: 50%; background: #141d2d;
   border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1;
   display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800;
   transition: all 0.14s;
@@ -411,8 +431,28 @@ html, body {
 .rq-btn.mint.on .rq-circle { background: rgba(16, 185, 129, 0.22); border-color: var(--mint); color: #6ee7b7; }
 .rq-btn.amber.on .rq-circle { background: rgba(245, 158, 11, 0.24); border-color: var(--amber); color: #fde68a; }
 .rq-btn.rose.on .rq-circle { background: rgba(244, 63, 94, 0.24); border-color: var(--rose); color: #fda4af; }
-.rq-btn span { font-size: 8.2px; font-weight: 700; white-space: nowrap; }
+.rq-btn span { font-size: 7.5px; font-weight: 700; white-space: nowrap; letter-spacing: -0.02em; }
 .rq-btn.on span { color: #f8fafc; }
+
+/* Dual-Screen Center Sentry Overlay (Iron Man Mark 85 & HAL-9000!) */
+.center-sentry-ov {
+  position: absolute; inset: 0; background: #020408; z-index: 23;
+  display: none; flex-direction: column;
+}
+.center-sentry-ov.show { display: flex; }
+.sentry-bar {
+  background: rgba(8, 15, 28, 0.94); border-top: 1px solid rgba(56, 189, 248, 0.32);
+  padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+@keyframes arcBreath {
+  0%, 100% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.95); }
+  50% { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+}
+.ironman-reactor {
+  position: absolute; left: 41.5%; top: 48.5%; width: 52px; height: 52px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(224,250,255,0.95) 0%, rgba(56,189,248,0.65) 45%, transparent 72%);
+  pointer-events: none; animation: arcBreath 2.4s ease-in-out infinite;
+}
 
 /* Compact 4x2 Quick Pill Grid (Theme C & D) */
 .q-grid-8 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
