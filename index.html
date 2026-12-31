@@ -170,20 +170,21 @@
 
     <div class="tablet-bezel">
       <div class="center-screen" id="centerScreen">
-        <!-- Unified CenterTopBar -->
+        <!-- Unified CenterTopBar (exact match to real headunit!) -->
         <div class="c-topbar">
           <div class="tb-left">
             <button class="tb-btn" id="btnAppDrawer">⊞ 應用</button>
-            <button class="tb-btn" id="btnN7Panel" style="color:#7dd3fc;">⚙ n7 Pro</button>
-            <span class="tb-chip" id="tbTbox" title="T-Box 狀態正常">T-Box ●</span>
-            <span class="tb-chip wifi" id="tbWifi" title="點擊查看車機 Wi-Fi">Wi-Fi ●</span>
+            <button class="tb-btn" id="btnN7Panel" style="color:#cbd5e1;">⚙ n7 Pro</button>
+            <span class="tb-chip" id="tbTbox" title="T-Box 狀態正常">T-Box <i class="dot ok"></i></span>
+            <span class="tb-chip wifi" id="tbWifi" title="點擊查看車機 Wi-Fi">Wi-Fi <i class="dot ok"></i></span>
+            <span class="tb-chip" id="tbHotspot" title="車機熱點已開啟">熱點 <i class="dot ok"></i></span>
           </div>
           <div class="tb-right">
             <div class="switcher-pill" id="themeSwitcher">
               <button class="sw-mode on" data-theme="A">A</button>
               <button class="sw-mode" data-theme="B">B</button>
               <button class="sw-mode" data-theme="C">C</button>
-              <button class="sw-mode" data-theme="D">D</button>
+              <button class="sw-mode racing-pill" id="swModeD" data-theme="D" style="display:none;" title="聲浪開啟自動切換至 D 賽車跑格">D</button>
               <button class="sw-mode" data-theme="OEM">原廠</button>
             </div>
           </div>
@@ -296,21 +297,34 @@
 
         <!-- Bottom System CPU/RAM Strip -->
         <div class="c-sysstrip">
-          <span id="sysCpuRam">CPU <strong>18%</strong> · RAM <strong>3.6 / 6.0 GB</strong> 可用</span>
-          <span id="sysSavedTag" style="color:#7dd3fc;">減負：小納/投影/LockSound 關</span>
+          <span id="sysCpuRam">CPU 18% · 記憶體 40%</span>
+          <span id="sysSavedTag" style="color:#64748b;">減負：小納/投影/LockSound 關</span>
         </div>
 
-        <!-- Self-Built 9-Slot Bottom HVAC Bar -->
+        <!-- Self-Built 9-Slot Bottom HVAC Bar (crisp monochrome automotive SVG icons!) -->
         <div class="c-bottombar" id="bottomBar">
-          <button class="bb-slot" data-bb="car" title="開啟 1:1 環景座艙">🚗</button>
-          <button class="bb-slot" data-bb="music" title="開啟 Apple Music 視窗">♪</button>
-          <button class="bb-slot on" data-bb="ac" id="bbAc">A/C</button>
+          <button class="bb-slot" data-bb="car" title="開啟 1:1 環景座艙">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><path d="M5 17v2h2v-2m10 0v2h2v-2"/><circle cx="7.5" cy="14.5" r="1"/><circle cx="16.5" cy="14.5" r="1"/></svg>
+          </button>
+          <button class="bb-slot" data-bb="music" title="開啟 Apple Music 視窗">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          </button>
+          <button class="bb-slot on" data-bb="ac" id="bbAc" style="font-size:11px; letter-spacing:0.02em;">A/C</button>
           <button class="bb-slot temp" data-bb="tl" id="bbTl">22.0°</button>
-          <button class="bb-slot on" data-bb="fan" id="bbFan">🌀3</button>
-          <button class="bb-slot temp" data-bb="tr" id="bbTr">22.5°</button>
-          <button class="bb-slot" data-bb="df" id="bbDf">前除</button>
-          <button class="bb-slot" data-bb="dr" id="bbDr">後除</button>
-          <button class="bb-slot" data-bb="vol" id="bbVol">🔊18</button>
+          <button class="bb-slot fan-slot on" data-bb="fan" id="bbFan" title="點擊調整風量">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c2.5 0 4 1.8 3.2 4.3-.4 1.2-1.4 2.1-2.4 2.8 1.4-.3 3-.2 4.3.7 2.2 1.4 2.6 4.1.9 5.9-1.1 1.1-2.8 1.2-4.3.4-.9-.5-1.6-1.3-2-2.2.3 1.5.1 3.1-.8 4.4-1.4 2.1-4.2 2.4-6 .7-1.1-1.1-1.2-2.8-.4-4.3.5-.9 1.3-1.6 2.2-2-1.5.3-3.1.1-4.4-.8C.2 10.5-.1 7.7 1.6 5.9c1.1-1.1 2.8-1.2 4.3-.4.9.5 1.6 1.3 2 2.2-.3-1.5-.1-3.1.8-4.4C9.5 2.4 10.7 2 12 2z"/></svg>
+            <span class="fan-bar"></span>
+          </button>
+          <button class="bb-slot temp" data-bb="tr" id="bbTr">22.0°</button>
+          <button class="bb-slot" data-bb="df" id="bbDf" title="前擋除霧">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15c2-6 5-8 8-8s6 2 8 8H4z"/><path d="M9 19c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4"/></svg>
+          </button>
+          <button class="bb-slot" data-bb="dr" id="bbDr" title="後擋除霧">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="11" rx="2"/><path d="M9 19c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4"/></svg>
+          </button>
+          <button class="bb-slot" data-bb="vol" id="bbVol" title="點擊調整媒體音量">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>
+          </button>
         </div>
       </div>
     </div>
