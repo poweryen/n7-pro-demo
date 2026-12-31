@@ -24,7 +24,7 @@
   <div class="demo-bar">
     <button class="demo-btn" id="btnWelcome">✨ 雙螢幕迎賓</button>
     <button class="demo-btn" id="btnSurroundTop">◎ 開啟 1:1 環景座艙</button>
-    <button class="demo-btn danger" id="btnAegisDemo">🚨 模擬神盾測速</button>
+    <button class="demo-btn danger active" id="btnAegisDemo">🚨 神盾警示：開</button>
     <button class="demo-btn mint" id="btnChargeDemo">⚡ 模擬充電中</button>
     <button class="demo-btn" id="btnDoorDemo">🚪 開關車門</button>
     <button class="demo-btn" id="btnSentryTop">👁 哨兵：關</button>
@@ -41,8 +41,8 @@
       <div class="bezel-label">
         <span><strong>12.3" 數位儀表投影</strong>（1920×720 即時渲染 · 支援 3 駕駛＋滿版 3D＋4 哨兵）</span>
         <div class="cluster-tabs" id="clusterModeTabs">
-          <button class="c-tab on" data-cmode="fullmap">① 全螢幕地圖</button>
-          <button class="c-tab" data-cmode="map_around">①-B 地圖＋周圍</button>
+          <button class="c-tab" data-cmode="fullmap">① 全螢幕地圖</button>
+          <button class="c-tab on" data-cmode="map_around">①-B 地圖＋周圍</button>
           <button class="c-tab" data-cmode="split">② 置中雙欄</button>
           <button class="c-tab" data-cmode="racing">③ 賽車雙指針</button>
           <button class="c-tab" data-cmode="around_full">滿版 3D 周圍</button>
@@ -96,21 +96,19 @@
             </div>
           </div>
 
-          <!-- Left Steering Wheel Pod -->
+          <!-- Left Steering Wheel Pod: ACC / TRIP -->
           <div class="sw-pod left">
-            <button class="sw-btn" id="swPrev" title="短按上一首（串流切歌），長按保留原廠">◄<small>上一首</small></button>
-            <button class="sw-btn" id="swNext" title="短按下一首（串流切歌），長按保留原廠">►<small>下一首</small></button>
-            <button class="sw-btn" id="swVolUp">▲<small>音量+</small></button>
-            <button class="sw-btn" id="swVolDn">▼<small>音量−</small></button>
-            <button class="sw-btn on" id="swAcc">ACC<small>跟車/定速</small></button>
-            <button class="sw-btn on" id="swLka">車道<small>置中</small></button>
+            <button class="sw-btn on span2" id="swAcc" title="切換 ACC 跟車 / CC 定速 / LIM 限速">ACC<small>跟車 / 定速 / 限速</small></button>
+            <button class="sw-btn accent span2" id="swTrip" title="單擊切儀表 / 雙擊開關環景 / 長按開長條後鏡">TRIP<small>單切儀表·雙環景·長後鏡</small></button>
           </div>
 
-          <!-- Right Steering Wheel Pod -->
+          <!-- Right Steering Wheel Pod: 音量+/- · 上一首/下一首 · ★ 星星鍵 -->
           <div class="sw-pod right">
-            <button class="sw-btn accent span2" id="swTrip" title="單擊切儀表 / 雙擊開關環景 / 長按開長條後鏡">TRIP<small>單切儀表·雙環景·長後鏡</small></button>
+            <button class="sw-btn" id="swVolUp">▲<small>音量+</small></button>
+            <button class="sw-btn" id="swVolDn">▼<small>音量−</small></button>
+            <button class="sw-btn" id="swPrev" title="短按上一首（串流切歌），長按保留原廠">◄<small>上一首</small></button>
+            <button class="sw-btn" id="swNext" title="短按下一首（串流切歌），長按保留原廠">►<small>下一首</small></button>
             <button class="sw-btn star span2" id="swStar" title="單擊切中控原廠 / 雙擊哨兵 / 長按聲浪">★ 星星鍵<small>單原廠·雙哨兵·長聲浪</small></button>
-            <button class="sw-btn span2" id="swVoice">🎙 語音鍵<small>小納（可停用減負）</small></button>
           </div>
         </div>
 
@@ -196,8 +194,10 @@
           <!-- Rendered dynamically by sim.js -->
         </div>
 
-        <!-- Floating Quick Ball -->
-        <button class="float-ball" id="floatBall" title="n7 Pro 懸浮快捷球：點開主控面板（切回原廠也不反鎖）">n7</button>
+        <!-- Upward-Expanding Capsule Menu (Headlight / Drive Mode — exact CenterCapsuleMenu.kt!) -->
+        <div class="capsule-scrim" id="capsuleScrim">
+          <div class="capsule-pill" id="capsulePill"></div>
+        </div>
 
         <!-- Floating Multi-Window App Container -->
         <div class="float-app" id="floatApp">
