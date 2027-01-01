@@ -285,12 +285,12 @@ html, body {
 }
 .hint-box strong { color: #7dd3fc; }
 
-/* ==================== 15.6" PORTRAIT CENTER CONSOLE (9:16 = 392x697) ==================== */
-.center-col { width: 392px; }
+/* ==================== 15.6" PORTRAIT CENTER CONSOLE (9:16 EXACT PROPORTION) ==================== */
+.center-col { width: 396px; }
 .tablet-bezel {
   position: relative;
-  width: 392px;
-  height: 696px;
+  width: 396px;
+  height: 734px;
   background: #02050b;
   border-radius: 22px;
   padding: 8px;
@@ -303,14 +303,14 @@ html, body {
   height: 100%;
   border-radius: 15px;
   overflow: hidden;
-  background: #080d16;
+  background: #0a101c;
   display: flex;
   flex-direction: column;
 }
 
 /* Unified Top Bar (exact match to real headunit screenshots) */
 .c-topbar {
-  height: 30px; background: #0a1019; padding: 0 7px;
+  height: 30px; background: #0a101c; padding: 0 7px;
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.12); flex-shrink: 0; z-index: 15;
 }
@@ -346,7 +346,7 @@ html, body {
 
 /* Bottom CPU/RAM System Strip */
 .c-sysstrip {
-  height: 17px; background: #090e17; padding: 0 11px;
+  height: 17px; background: #0a101c; padding: 0 11px;
   display: flex; align-items: center; justify-content: space-between;
   font-size: 8px; color: #64748b; font-weight: 600; flex-shrink: 0;
 }
@@ -394,20 +394,19 @@ html, body {
 .status-pill.sky { background: rgba(14, 34, 56, 0.9); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
 
 .hero-car-stage {
-  position: relative; flex: 1; min-height: 112px;
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  border-radius: 12px;
+  position: relative; flex: 1; min-height: 132px;
+  display: flex; align-items: center; justify-content: center; overflow: visible;
 }
 .hero-car-box {
-  position: relative; width: 94%; max-width: 310px; aspect-ratio: 1000 / 544;
+  position: relative; width: 100%; max-width: 344px; aspect-ratio: 1000 / 544;
   display: flex; align-items: center; justify-content: center; z-index: 2;
 }
 .hero-car-box img, .hero-car-box img.car-base {
   width: 100%; height: 100%; object-fit: contain; display: block; position: relative; z-index: 2;
 }
 .hero-car-box img.car-photo {
-  -webkit-mask-image: radial-gradient(ellipse 96% 92% at 50% 52%, #000 68%, transparent 100%);
-  mask-image: radial-gradient(ellipse 96% 92% at 50% 52%, #000 68%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 49% 46% at 50% 50%, #000 58%, transparent 98%);
+  mask-image: radial-gradient(ellipse 49% 46% at 50% 50%, #000 58%, transparent 98%);
 }
 .hero-car-lights-under, .hero-car-lights-over {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
@@ -419,19 +418,14 @@ html, body {
   position: absolute; inset: 0; pointer-events: none; transition: background 0.3s;
 }
 
-/* Single Horizontal Row for Theme A & B (all 8 buttons in one clean row, horizontally scrollable on narrow viewports) */
+/* Single Horizontal Row for Theme A & B (all 8 buttons evenly fit with zero clipping on desktop & mobile!) */
 .round-q-row {
-  display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: 3px;
-  overflow-x: auto; overflow-y: hidden;
-  padding: 2px 1px 3px;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(56, 189, 248, 0.45) transparent;
+  display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+  align-items: start; gap: 2px;
+  padding: 2px 0 3px;
 }
-.round-q-row::-webkit-scrollbar { height: 3px; }
-.round-q-row::-webkit-scrollbar-thumb { background: rgba(56, 189, 248, 0.45); border-radius: 99px; }
 .rq-btn {
-  flex: 1 0 41px;
+  width: 100%; min-width: 0;
   display: flex; flex-direction: column; align-items: center; gap: 2.5px;
   background: transparent; border: none; color: #94a3b8; cursor: pointer;
   padding: 0;
@@ -598,6 +592,24 @@ html, body {
   padding: 3.5px 3px; font-size: 8px; font-weight: 700; cursor: pointer; flex: 1; text-align: center; white-space: nowrap;
 }
 .hvac-pill.on { background: #52a8e8; border-color: #60b8f5; color: #04101d; font-weight: 800; }
+
+/* Authentic Ultra-Slim n7 Pro HVAC Fan Slider (exact match to real headunit screenshots!) */
+input[type="range"].n7-slider {
+  -webkit-appearance: none; appearance: none;
+  height: 3.5px; border-radius: 99px; outline: none; cursor: pointer;
+  background: linear-gradient(90deg, #52a8e8 var(--pct, 33%), #253042 var(--pct, 33%));
+}
+input[type="range"].n7-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #f8fafc; border: 2px solid #52a8e8;
+  box-shadow: 0 0 6px rgba(82, 168, 232, 0.55); cursor: pointer;
+}
+input[type="range"].n7-slider::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: #f8fafc; border: 2px solid #52a8e8;
+  box-shadow: 0 0 6px rgba(82, 168, 232, 0.55); cursor: pointer;
+}
 
 /* ==================== OVERLAYS INSIDE CENTER SCREEN ==================== */
 .c-overlay {
@@ -847,7 +859,7 @@ html, body {
   .tablet-bezel {
     width: 100%;
     max-width: 100%;
-    height: 682px;
+    height: 716px;
     padding: 6px;
     border-radius: 18px;
   }
@@ -877,6 +889,12 @@ html, body {
     padding: 8px 14px;
     bottom: 14px;
   }
+}
+
+@media (max-width: 440px) {
+  .round-q-row { gap: 1px; }
+  .rq-circle { width: 31px; height: 31px; }
+  .rq-btn span { font-size: 6.8px; letter-spacing: -0.04em; }
 }
 
 @media (max-width: 380px) {

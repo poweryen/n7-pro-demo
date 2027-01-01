@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" translate="no">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -8,7 +8,7 @@
 <meta property="og:title" content="n7 Pro × GT6 實機互動座艙模擬器">
 <meta property="og:description" content="線上體驗 Luxgen n7 12.3 吋儀表投影、15.6 吋客製中控、1:1 環景浮動座艙、方向盤實體按鍵與 6 款超跑模擬聲浪！">
 <title>n7 Pro × GT6 實機互動座艙模擬器</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20270101">
 </head>
 <body>
 
@@ -29,6 +29,7 @@
     <button class="demo-btn" id="btnDoorDemo">🚪 開關車門</button>
     <button class="demo-btn" id="btnSentryTop">👁 哨兵：關</button>
     <button class="demo-btn" id="btnAvasQuick">📢 車外廣播</button>
+    <button class="demo-btn" id="btnExhaustDemo" style="border-color:rgba(244,63,94,0.55); color:#fda4af;">🏎 9 秒換檔試聽</button>
   </div>
 </header>
 
@@ -142,14 +143,14 @@
         </div>
 
         <div>
-          <div class="ctrl-section-title">電門與煞車（P 檔踩煞車觸發 READY 特效 · 開聲浪踩電門聽超跑）</div>
+          <div class="ctrl-section-title">電門與煞車（P 檔踩煞車觸發 READY · 開聲浪踩電門或拉車速自動換檔）</div>
           <div class="pedal-row">
             <button class="pedal-btn brake" id="btnBrake">🛑 踩煞車<small>P檔 READY / 行車減速</small></button>
-            <button class="pedal-btn accel" id="btnAccel">⚡ 按住加速<small>D/R 檔提速 · 聯動轉速聲浪</small></button>
+            <button class="pedal-btn accel" id="btnAccel">⚡ 按住加速<small>P檔空催拉轉 / D檔升檔</small></button>
           </div>
           <div class="speed-bar-row" style="margin-top:7px;">
             <span>車速</span>
-            <input type="range" id="speedSlider" min="0" max="160" value="0">
+            <input type="range" id="speedSlider" min="0" max="220" value="0">
             <strong id="speedLabel">0 km/h</strong>
           </div>
         </div>
@@ -317,10 +318,20 @@
           </button>
           <button class="bb-slot temp" data-bb="tr" id="bbTr">22.0°</button>
           <button class="bb-slot" data-bb="df" id="bbDf" title="前擋除霧">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15c2-6 5-8 8-8s6 2 8 8H4z"/><path d="M9 19c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3.5 14.5L6.2 6.8C9.8 5.2 14.2 5.2 17.8 6.8L20.5 14.5C16.2 12.8 7.8 12.8 3.5 14.5Z"/>
+              <path d="M8.5 18.8c-.9-1.2.9-2.2 0-3.4-.5-.7-.2-1.3 0-1.6"/>
+              <path d="M12 18.8c-.9-1.2.9-2.2 0-3.4-.5-.7-.2-1.3 0-1.6"/>
+              <path d="M15.5 18.8c-.9-1.2.9-2.2 0-3.4-.5-.7-.2-1.3 0-1.6"/>
+            </svg>
           </button>
           <button class="bb-slot" data-bb="dr" id="bbDr" title="後擋除霧">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="11" rx="2"/><path d="M9 19c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4m3 4c-.6-1.5.6-2.5 0-4"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3.5" y="5.5" width="17" height="10.5" rx="2"/>
+              <path d="M8.5 19.2c-.9-1.3.9-2.4 0-3.7-.5-.7-.2-1.4 0-1.8"/>
+              <path d="M12 19.2c-.9-1.3.9-2.4 0-3.7-.5-.7-.2-1.4 0-1.8"/>
+              <path d="M15.5 19.2c-.9-1.3.9-2.4 0-3.7-.5-.7-.2-1.4 0-1.8"/>
+            </svg>
           </button>
           <button class="bb-slot" data-bb="vol" id="bbVol" title="點擊調整媒體音量">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>
@@ -333,7 +344,7 @@
 
 <div class="sim-toast" id="simToast"></div>
 
-<script src="audio.js"></script>
-<script src="sim.js"></script>
+<script src="audio.js?v=20270101"></script>
+<script src="sim.js?v=20270101"></script>
 </body>
 </html>

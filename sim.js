@@ -990,13 +990,16 @@
   function drawRacingHud(c, W, H) {
     c.fillStyle = '#060910'; c.fillRect(0, 0, W, H);
     const eng = window.N7Audio.getEngineLiveState();
+    const dispSpeed = (eng.active && eng.demoActive) ? eng.speedKmh : S.speed;
+    const dispGear = (eng.active && eng.demoActive) ? eng.gear : S.gear;
+    const dispThrottle = (eng.active && eng.demoActive) ? eng.throttle : S.throttle;
     const maxRpmK = eng.active ? Math.max(8, Math.ceil(window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx].redline / 1000)) : 8;
     const redStartK = maxRpmK >= 10 ? 8.5 : maxRpmK >= 9 ? 7.8 : 6.5;
     const rpmK = eng.active
       ? Math.min(maxRpmK, eng.rpm / 1000)
-      : (!S.ready ? 0 : (S.gear === 'P' || S.gear === 'N') ? 0.85 :
-        Math.min(7.9, 0.9 + (S.speed / 160) * 5.2 + S.throttle * 2.2));
-    const kw = S.braking ? -28 : Math.round(S.throttle * 145 + (S.speed / 160) * 45);
+      : (!S.ready ? 0 : (dispGear === 'P' || dispGear === 'N') ? 0.85 :
+        Math.min(7.9, 0.9 + (dispSpeed / 220) * 5.2 + dispThrottle * 2.2));
+    const kw = S.braking ? -28 : Math.round(dispThrottle * 145 + (dispSpeed / 220) * 45);
 
     // Top 24-LED shift bar
     const lit = Math.round((rpmK / (maxRpmK * 0.96)) * 24);
@@ -1073,15 +1076,15 @@
       c.fillStyle = '#ff2438'; c.beginPath(); c.arc(cx, cy, 5, 0, Math.PI * 2); c.fill();
     }
 
-    drawDial(206, 254, 178, maxRpmK, rpmK, 1, 0.5, redStartK, '×1000 RPM', `${kw >= 0 ? '+' : ''}${kw} kW`, `TRIP ${S.tripA.toFixed(1)} km`);
-    drawDial(W - 206, 254, 178, 220, S.speed, 20, 10, 180, 'KM/H', `${Math.round(S.speed)}`, DRIVE_NAMES[S.driveMode]);
+    drawDial(206, 254, 178, maxRpmK, rpmK, 1, 0.5, redStartK, '×1000 RPM', `${kw >= 0 ? '+' : ''}${kw} kW`, eng.demoActive ? '▶ 9秒實機示範中' : `TRIP ${S.tripA.toFixed(1)} km`);
+    drawDial(W - 206, 254, 178, 220, dispSpeed, 20, 10, 180, 'KM/H', `${Math.round(dispSpeed)}`, DRIVE_NAMES[S.driveMode]);
 
     // Center Gear Box + Persistent Car + TPMS + Analog Fuel Gauge
-    const gearDisp = (S.gear === 'D' && eng.active) ? `D${eng.virtualGear}` : S.gear;
+    const gearDisp = (dispGear === 'D' && eng.active) ? `D${eng.virtualGear}` : dispGear;
     c.fillStyle = '#0d131d'; roundRectPath(c, 424, 52, 112, 132, 16); c.fill();
-    c.strokeStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.lineWidth = 2.2; c.stroke();
+    c.strokeStyle = dispGear === 'R' ? '#f43f5e' : '#22e58a'; c.lineWidth = 2.2; c.stroke();
     c.fillStyle = '#94a3b8'; c.font = 'bold 12px sans-serif'; c.textAlign = 'center'; c.fillText('GEAR', 480, 74);
-    c.fillStyle = S.gear === 'R' ? '#f43f5e' : '#22e58a'; c.font = gearDisp.length > 1 ? 'italic 900 46px sans-serif' : 'italic 900 62px sans-serif';
+    c.fillStyle = dispGear === 'R' ? '#f43f5e' : '#22e58a'; c.font = gearDisp.length > 1 ? 'italic 900 46px sans-serif' : 'italic 900 62px sans-serif';
     c.fillText(gearDisp, 480, 142);
 
     drawPersistentCar(c, 600, 142, 178);
@@ -1363,8 +1366,17 @@
       }
     }
 
-    // Update live 48kHz physical waveguide supercar exhaust synthesizer (1:1 port of SupercarWaveguideDsp.kt!)
-    window.N7Audio.updateEngine(S.gear, S.speed, S.throttle, S.engineCabin, S.engineAvas, S.volume * 2.8);
+    // Update live 48kHz physical waveguide supercar exhaust synthesizer (1:1 port of SupercarWaveguideDsp.kt + inferredThrottle!)
+    const pedalActive = accelHeld || S.throttle > 0.02 || S.gear === 'P' || S.gear === 'N';
+    window.N7Audio.updateEngine(
+      S.gear,
+      S.speed,
+      S.throttle,
+      pedalActive && !sliderPinned,
+      S.engineCabin,
+      S.engineAvas,
+      S.volume * 2.8,
+    );
   }
 
   // ==================== EXACT PORT OF ReadyShow.kt + ReadyWave (DUAL-SCREEN LIGHT WAVE!) ====================
@@ -1630,15 +1642,15 @@
       </div>`;
 
     const glowColor = S.charging ? 'rgba(52,211,153,0.28)' :
-                      S.centerTheme === 'D' ? `${driveColor}38` :
-                      S.lightMode >= 2 ? 'rgba(56,189,248,0.18)' : 'rgba(148,163,184,0.10)';
+                      S.centerTheme === 'D' ? `${driveColor}38` : 'transparent';
 
-    // Exact original APK studio photos (home_n7_car_rear_34.jpg / home_n7_car_front_34.jpg) + exact CenterCarLights.kt overlay!
+    // Exact original APK studio photos (edge RGB = #0A101C) + exact CenterCarLights.kt overlay!
+    // Default `自動頭燈` (lightMode=3) = clean daytime studio car; `小燈` (1) lights DRL/taillight; `近燈` (2) lights full beams!
     const buildHeroCarHtml = (isRear, maxW, extraStyle = '') => {
-      const pos = S.lightMode >= 1 ? 1 : 0;   // 小燈 / 日行燈 / 尾燈
-      const beam = S.lightMode >= 2 ? 1 : 0;  // 近燈 / 自動頭燈投射光束
-      const fog = S.rearFog ? 1 : 0;          // 後霧燈
-      const src = isRear ? 'assets/home_n7_car_rear_34.jpg' : 'assets/home_n7_car_front_34.jpg';
+      const pos = (S.lightMode === 1 || S.lightMode === 2) ? 1 : 0;   // 小燈 / 近燈：日行燈 & 尾燈
+      const beam = S.lightMode === 2 ? 1 : 0;                         // 近燈：大燈光束 & 地面反光
+      const fog = S.rearFog ? 1 : 0;                                  // 後霧燈
+      const src = isRear ? 'assets/home_n7_car_rear_34.jpg?v=20270101' : 'assets/home_n7_car_front_34.jpg?v=20270101';
       const uid = isRear ? 'clRear' : 'clFront';
 
       const overSvg = isRear
@@ -1652,9 +1664,9 @@
             </defs>
             ${pos ? `
               <ellipse cx="790" cy="452" rx="165" ry="38" fill="url(#${uid}FloorR)"/>
-              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff2a24" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}Blur)" opacity="0.62"/>
-              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff4a44" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>
-              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ffd8d8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/>` : ''}
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff2a24" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" filter="url(#${uid}Blur)" opacity="0.58"/>
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ff4a44" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.72"/>
+              <path d="M622,217 L735,239 L912,206" fill="none" stroke="#ffd8d8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.82"/>` : ''}
             ${beam ? `
               <ellipse cx="52" cy="256" rx="145" ry="44" transform="rotate(12 52 256)" fill="url(#${uid}BeamR)"/>
               <circle cx="157" cy="203" r="34" fill="url(#${uid}Peek)"/>` : ''}
@@ -1684,22 +1696,24 @@
       return `<div class="hero-car-box" style="max-width:${maxW}px; ${extraStyle}"><img class="car-base car-photo" src="${src}" alt="Luxgen n7">${overSvg}</div>`;
     };
 
+    const fanPct = Math.round((S.fan / 9) * 100);
+
     if (S.centerTheme === 'A') {
       vp.innerHTML = `
-        <div class="theme-root" style="background:linear-gradient(180deg,#0c111b 0%,#090e17 100%);">
+        <div class="theme-root" style="background:#0a101c;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div>
-              <div style="font-size:33px; font-weight:300; line-height:0.95; letter-spacing:-0.02em; color:#f8fafc;">${hm}</div>
+              <div style="font-size:35px; font-weight:300; line-height:0.95; letter-spacing:-0.02em; color:#f8fafc;">${hm}</div>
               <div style="font-size:9.5px; color:#94a3b8; margin-top:3px;">${dateStr}</div>
             </div>
             <div style="text-align:right; margin-top:1px;">
-              <div style="font-size:19px; font-weight:800; line-height:1.1;">24.5°C</div>
+              <div style="font-size:20px; font-weight:800; line-height:1.1;">24.5°C</div>
               <div style="font-size:8.5px; color:#64748b; margin-top:1px;">車外即時溫度</div>
             </div>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-top:-2px;">
             <div style="flex:1;">
-              <div style="font-size:25px; font-weight:800; line-height:1;">${rangeKm} <span style="font-size:11px; font-weight:500; color:#94a3b8;">km</span></div>
+              <div style="font-size:26px; font-weight:800; line-height:1;">${rangeKm} <span style="font-size:11px; font-weight:500; color:#94a3b8;">km</span></div>
               <div style="width:102px; height:4px; background:#1e293b; border-radius:99px; margin:5px 0 4px; overflow:hidden;"><div style="width:${S.soc}%; height:100%; background:${S.charging ? '#34d399' : '#52a8e8'};"></div></div>
               <div style="font-size:8px; color:${S.charging ? '#34d399' : '#94a3b8'}; line-height:1.4;">
                 ${S.charging ? '⚡ 充電中 +10.8 kW · 預計 18:10' : `電量 ${S.soc}% · +0.2 kW`}<br>
@@ -1714,17 +1728,17 @@
               <span class="status-pill" data-act="gt6Probe" title="點擊重新探測 GT6">● GT6 ${S.gt6Status}</span>
             </div>
           </div>
-          <div class="hero-car-stage" style="min-height:94px; margin:-4px 0;">
-            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 62%, ${glowColor}, transparent 68%);"></div>
-            ${buildHeroCarHtml(true, 214)}
+          <div class="hero-car-stage" style="min-height:142px; margin:-10px -8px -6px;">
+            ${S.charging ? `<div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 68%, ${glowColor}, transparent 68%);"></div>` : ''}
+            ${buildHeroCarHtml(true, 336)}
           </div>
           ${buildRound8Html()}
           <div class="glass" style="padding:6px 8px;">${buildMediaHtml('#fb7185', true)}${dockHtml}</div>
           <div style="display:grid; grid-template-columns:1.06fr 0.94fr; gap:6px;">
-            <div class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:4px; padding:6px 7px;">
+            <div class="glass" style="display:flex; flex-direction:column; justify-content:space-between; gap:5px; padding:6px 7px;">
               <div style="display:flex; justify-content:space-around; text-align:center;">
-                <div><div style="font-size:15.5px; font-weight:800;">${S.tempL.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="l-">-</button><button class="hvac-step" data-ht="l+">+</button></div></div>
-                <div><div style="font-size:15.5px; font-weight:800;">${S.tempR.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="r-">-</button><button class="hvac-step" data-ht="r+">+</button></div></div>
+                <div><div style="font-size:16px; font-weight:800;">${S.tempL.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="l-">-</button><button class="hvac-step" data-ht="l+">+</button></div></div>
+                <div><div style="font-size:16px; font-weight:800;">${S.tempR.toFixed(1)}°</div><div style="display:flex; gap:3px; margin-top:2px;"><button class="hvac-step" data-ht="r-">-</button><button class="hvac-step" data-ht="r+">+</button></div></div>
               </div>
               <div style="display:flex; gap:2.5px;">
                 <button class="hvac-pill ${S.auto ? 'on' : ''}" data-hp="auto">AUTO</button>
@@ -1732,9 +1746,9 @@
                 <button class="hvac-pill ${S.recirc ? 'on' : ''}" data-hp="recirc">${S.recirc ? '內循環' : '外循環'}</button>
                 <button class="hvac-pill ${S.sync ? 'on' : ''}" data-hp="sync">同步</button>
               </div>
-              <div style="display:flex; align-items:center; gap:5px; font-size:8px; color:#94a3b8;">
-                <span>風量 ${S.fan}</span>
-                <input type="range" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; accent-color:#52a8e8;">
+              <div style="display:flex; align-items:center; gap:6px; font-size:8px; color:#94a3b8;">
+                <span class="fan-lbl">風量 ${S.fan}</span>
+                <input type="range" class="n7-slider" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; --pct:${fanPct}%;">
               </div>
             </div>
             <div class="glass" style="display:flex; flex-direction:column; justify-content:space-between; padding:6px 7px;">
@@ -1743,7 +1757,7 @@
                   <div><div style="font-size:10px; font-weight:800; color:#f8fafc;">41 psi</div><div style="font-size:7px; color:#64748b;">27°C</div></div>
                   <div><div style="font-size:10px; font-weight:800; color:#f8fafc;">42 psi</div><div style="font-size:7px; color:#64748b;">27°C</div></div>
                 </div>
-                <img src="assets/cluster_n7_car_top_cutout.png" style="height:62px;">
+                <img src="assets/cluster_n7_car_top_cutout.png" style="height:64px;">
                 <div style="display:flex; flex-direction:column; gap:8px; text-align:right;">
                   <div><div style="font-size:10px; font-weight:800; color:#f8fafc;">42 psi</div><div style="font-size:7px; color:#64748b;">30°C</div></div>
                   <div><div style="font-size:10px; font-weight:800; color:#f8fafc;">42 psi</div><div style="font-size:7px; color:#64748b;">26°C</div></div>
@@ -1762,10 +1776,10 @@
         ? `<div style="font-size:8.5px; font-weight:800; margin-top:4px; white-space:nowrap;">${S.charging ? '充入 +10.8 kW' : '即時 +14.2 kW'}</div><div style="font-size:8px; color:#94a3b8;">高壓電池 386 V</div><div style="font-size:7.5px; color:#7dd3fc; margin-top:2px;">總里程 ${S.odo.toLocaleString()}</div>`
         : `<div style="font-size:8.5px; font-weight:800; margin-top:4px; white-space:nowrap;">RAM ${ramFree}G 可用</div><div style="font-size:7.5px; color:#94a3b8; margin-top:2px; white-space:nowrap;">CPU ${cpu}% · 車機 48°C</div><div style="font-size:7.5px; color:#64748b; margin-top:2px; white-space:nowrap;">GT6 在線 · ${S.sentryOn ? '哨兵開' : '待命'}</div>`;
       vp.innerHTML = `
-        <div class="theme-root" style="background:linear-gradient(180deg,#0b111c 0%,#080d16 100%);">
+        <div class="theme-root" style="background:#0a101c;">
           <div style="display:flex; justify-content:space-between; align-items:flex-start;">
             <div>
-              <div style="font-size:19px; font-weight:800; line-height:1.1;">Hello, 車主</div>
+              <div style="font-size:20px; font-weight:800; line-height:1.1;">Hello, 車主</div>
               <span style="display:inline-block; margin-top:3px; font-size:8px; background:#142032; border:1px solid rgba(82,168,232,0.35); color:#7dd3fc; padding:1.5px 7px; border-radius:6px; font-weight:700;">LUXGEN n7 Pro</span>
             </div>
             <div style="text-align:right;">
@@ -1777,9 +1791,9 @@
               </div>
             </div>
           </div>
-          <div class="hero-car-stage" style="min-height:106px; margin:0;">
-            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 62%, ${glowColor}, transparent 68%);"></div>
-            ${buildHeroCarHtml(false, 228)}
+          <div class="hero-car-stage" style="min-height:152px; margin:-4px -8px;">
+            ${S.charging ? `<div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 68%, ${glowColor}, transparent 68%);"></div>` : ''}
+            ${buildHeroCarHtml(false, 338)}
           </div>
           ${buildRound8Html()}
           <div style="display:grid; grid-template-columns:0.96fr 1.04fr; gap:6px;">
@@ -1838,9 +1852,9 @@
                 <strong style="font-size:17px;">${S.tempL.toFixed(1)}°</strong>
                 <button class="hvac-step" data-ht="l+" style="width:22px;">+</button>
               </div>
-              <div style="display:flex; align-items:center; gap:4px; font-size:7.5px; color:#94a3b8;">
-                <span>風 ${S.fan}</span>
-                <input type="range" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; accent-color:#52a8e8;">
+              <div style="display:flex; align-items:center; gap:5px; font-size:7.5px; color:#94a3b8;">
+                <span class="fan-lbl" style="white-space:nowrap;">風 ${S.fan}</span>
+                <input type="range" class="n7-slider" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; --pct:${fanPct}%;">
               </div>
             </div>
             <div class="glass" style="padding:6px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
@@ -1852,48 +1866,58 @@
         </div>`;
     } else if (S.centerTheme === 'C') {
       vp.innerHTML = `
-        <div class="theme-root" style="padding:0; gap:0; background:#090e17;">
-          <div style="position:relative; flex:0.50; background:#162238; overflow:hidden;">
-            <svg viewBox="0 0 360 300" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style="display:block;">
-              <rect width="360" height="300" fill="#162238"/>
-              <!-- Fine night-blue Google Maps city blocks & streets -->
-              <g fill="#1d2c46">
-                <rect x="18" y="42" width="48" height="30" rx="3"/><rect x="82" y="34" width="56" height="36" rx="3"/>
-                <rect x="166" y="48" width="52" height="28" rx="3"/><rect x="242" y="38" width="58" height="34" rx="3"/>
-                <rect x="36" y="102" width="60" height="32" rx="3"/><rect x="132" y="110" width="68" height="34" rx="3"/>
-                <rect x="256" y="112" width="54" height="38" rx="3"/><rect x="44" y="198" width="62" height="38" rx="3"/>
-                <rect x="150" y="212" width="58" height="36" rx="3"/><rect x="268" y="206" width="56" height="40" rx="3"/>
+        <div class="theme-root" style="padding:0; gap:0; background:#0a101c;">
+          <div style="position:relative; flex:0.52; background:#162238; overflow:hidden;">
+            <svg viewBox="0 0 360 320" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" style="display:block;">
+              <rect width="360" height="320" fill="#17243b"/>
+              <!-- Dense authentic dark-blue Google Maps city grid & green parks -->
+              <g fill="#1c3932" opacity="0.72">
+                <polygon points="118,54 156,50 162,74 122,78"/><polygon points="200,196 226,192 230,224 202,226"/>
+                <polygon points="16,232 60,224 66,256 20,262"/>
               </g>
-              <g stroke="#243554" stroke-width="2">
-                <path d="M0,78 L360,92"/><path d="M0,126 L360,136"/><path d="M0,218 L360,204"/>
-                <path d="M68,0 L92,300"/><path d="M148,0 L168,300"/><path d="M292,0 L272,300"/>
+              <g fill="#1f2f4c">
+                <rect x="14" y="34" width="38" height="24" rx="2"/><rect x="62" y="28" width="46" height="26" rx="2"/>
+                <rect x="172" y="36" width="42" height="24" rx="2"/><rect x="228" y="30" width="48" height="28" rx="2"/>
+                <rect x="288" y="40" width="52" height="26" rx="2"/><rect x="24" y="88" width="50" height="28" rx="2"/>
+                <rect x="92" y="92" width="56" height="24" rx="2"/><rect x="168" y="84" width="44" height="30" rx="2"/>
+                <rect x="262" y="96" width="58" height="28" rx="2"/><rect x="22" y="182" width="52" height="28" rx="2"/>
+                <rect x="94" y="196" width="54" height="30" rx="2"/><rect x="158" y="220" width="40" height="28" rx="2"/>
+                <rect x="272" y="218" width="58" height="34" rx="2"/>
               </g>
-              <!-- Elevated Highway 1 & 10 (authentic blue-green freeway lines + shields!) -->
-              <path d="M0,152 Q170,174 360,208" fill="none" stroke="#102033" stroke-width="11"/>
-              <path d="M0,152 Q170,174 360,208" fill="none" stroke="#39729c" stroke-width="6.5"/>
-              <path d="M214,0 Q232,140 258,300" fill="none" stroke="#102033" stroke-width="10"/>
-              <path d="M214,0 Q232,140 258,300" fill="none" stroke="#3b78a6" stroke-width="6"/>
-              <path d="M110,164 L228,184" stroke="#22c55e" stroke-width="3.2" stroke-linecap="round"/>
+              <g stroke="#25385a" stroke-width="1.5">
+                <path d="M0,48 L360,64"/><path d="M0,84 L360,96"/><path d="M0,124 L360,138"/>
+                <path d="M0,208 L360,192"/><path d="M0,248 L360,242"/>
+                <path d="M48,0 L66,320"/><path d="M108,0 L124,320"/><path d="M168,0 L182,320"/>
+                <path d="M276,0 L256,320"/><path d="M326,0 L312,320"/>
+              </g>
+              <!-- Elevated Highway 1 & 10 with dual-carriageway interchange ramps -->
+              <path d="M0,156 Q175,180 360,214" fill="none" stroke="#0d1b2c" stroke-width="12"/>
+              <path d="M0,156 Q175,180 360,214" fill="none" stroke="#3c7aa6" stroke-width="7"/>
+              <path d="M214,0 Q232,145 262,320" fill="none" stroke="#0d1b2c" stroke-width="11"/>
+              <path d="M214,0 Q232,145 262,320" fill="none" stroke="#3e7fae" stroke-width="6.5"/>
+              <path d="M174,174 Q228,162 240,224" fill="none" stroke="#3c7aa6" stroke-width="3.2"/>
+              <path d="M102,168 L228,188" stroke="#22c55e" stroke-width="3.2" stroke-linecap="round"/>
               <!-- Green Freeway 1 Shield & Blue Route 10 Shield -->
-              <g transform="translate(182,164)">
+              <g transform="translate(182,169)">
                 <rect x="-10" y="-9" width="20" height="18" rx="5" fill="#15803d" stroke="#bbf7d0" stroke-width="1.2"/>
                 <text x="0" y="3.5" fill="#fff" font-size="9" font-weight="800" text-anchor="middle">1</text>
               </g>
-              <g transform="translate(245,232)">
+              <g transform="translate(248,242)">
                 <rect x="-10" y="-9" width="20" height="18" rx="4" fill="#1d4ed8" stroke="#bfdbfe" stroke-width="1.2"/>
                 <text x="0" y="3.5" fill="#fff" font-size="8.5" font-weight="800" text-anchor="middle">10</text>
               </g>
-              <!-- Road name labels -->
-              <g fill="#94a3b8" font-size="8" font-weight="600">
-                <text x="76" y="76">台灣大道三段</text><text x="262" y="130">市政北七路</text>
-                <text x="28" y="148">國道一號</text><text x="272" y="216">文心路二段</text>
+              <!-- Street name labels -->
+              <g fill="#94a3b8" font-size="7.5" font-weight="600">
+                <text x="78" y="79">台灣大道三段</text><text x="256" y="132">市政北七路</text>
+                <text x="22" y="150">國道一號</text><text x="272" y="210">文心路二段</text>
+                <text x="114" y="120">秋紅谷公園</text>
               </g>
               <!-- Iconic Google Maps Blue Oval Navigation Puck + Street Pill -->
-              <ellipse cx="182" cy="252" rx="22" ry="15" fill="rgba(59,130,246,0.34)"/>
-              <ellipse cx="182" cy="252" rx="14" ry="10" fill="#60a5fa"/>
-              <polygon points="182,244 190,257 182,254 174,257" fill="#ffffff"/>
-              <rect x="148" y="268" width="68" height="16" rx="8" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1"/>
-              <text x="182" y="279" fill="#fff" font-size="8.5" font-weight="700" text-anchor="middle">台灣大道三段</text>
+              <ellipse cx="182" cy="264" rx="22" ry="15" fill="rgba(59,130,246,0.34)"/>
+              <ellipse cx="182" cy="264" rx="14" ry="10" fill="#60a5fa"/>
+              <polygon points="182,256 190,269 182,266 174,269" fill="#ffffff"/>
+              <rect x="148" y="282" width="68" height="16" rx="8" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1"/>
+              <text x="182" y="293" fill="#fff" font-size="8.5" font-weight="700" text-anchor="middle">台灣大道三段</text>
             </svg>
             <!-- Top-Left Google Maps Search Pill -->
             <div style="position:absolute; top:8px; left:38px; width:136px; background:rgba(15,23,42,0.92); border:1px solid rgba(148,163,184,0.28); border-radius:99px; padding:4px 10px; display:flex; align-items:center; justify-content:space-between; font-size:10px; color:#e2e8f0; cursor:pointer;" data-app="maps">
@@ -1903,7 +1927,7 @@
             <div style="position:absolute; top:8px; left:8px; display:flex; flex-direction:column; gap:5px;">
               ${['⚙', '🔊', '🧭', '🗺'].map(ic => `<button data-app="maps" style="width:24px; height:24px; border-radius:50%; background:rgba(15,23,42,0.88); border:1px solid rgba(148,163,184,0.28); color:#e2e8f0; font-size:10px; cursor:pointer;">${ic}</button>`).join('')}
             </div>
-            <!-- Right Translucent 5-Icon Vertical Dock (matches Screenshot 3!) -->
+            <!-- Right Translucent 5-Icon Vertical Dock -->
             <div style="position:absolute; top:8px; right:8px; background:rgba(15,23,42,0.86); border:1px solid rgba(148,163,184,0.25); border-radius:14px; padding:4px; display:flex; flex-direction:column; gap:4px;">
               ${dockItems.slice(0, 5).map(d => `<button ${d.type === 'app' ? `data-app="${d.id}"` : `data-act="${d.act}"`} title="${d.label}" style="width:25px; height:25px; border-radius:8px; background:${d.bg}; border:none; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center;">${d.svg}</button>`).join('')}
             </div>
@@ -1919,8 +1943,8 @@
             </div>
           </div>
 
-          <!-- Bottom Cockpit Sheet (exact match to Screenshot 3!) -->
-          <div style="flex:0.50; background:#0b1019; border-top:1px solid rgba(148,163,184,0.2); padding:7px 9px 6px; display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
+          <!-- Bottom Cockpit Sheet -->
+          <div style="flex:0.48; background:#0a101c; border-top:1px solid rgba(148,163,184,0.2); padding:7px 9px 6px; display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
             <div style="display:grid; grid-template-columns:0.86fr 1.14fr; gap:6px; align-items:stretch;">
               <div class="glass" style="display:flex; align-items:center; gap:7px; padding:6px 7px;">
                 <img src="assets/cluster_n7_car_top_cutout.png" style="height:56px;">
@@ -1945,9 +1969,9 @@
                   <button class="hvac-pill ${S.ac ? 'on' : ''}" data-hp="ac">A/C</button>
                   <button class="hvac-pill ${S.recirc ? 'on' : ''}" data-hp="recirc">${S.recirc ? '內循環' : '外循環'}</button>
                 </div>
-                <div style="display:flex; align-items:center; gap:5px; font-size:8.5px; color:#94a3b8;">
-                  <span>風量 ${S.fan}</span>
-                  <input type="range" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; accent-color:#52a8e8;">
+                <div style="display:flex; align-items:center; gap:6px; font-size:8.5px; color:#94a3b8;">
+                  <span class="fan-lbl">風量 ${S.fan}</span>
+                  <input type="range" class="n7-slider" min="0" max="9" value="${S.fan}" data-act="fan" style="flex:1; --pct:${fanPct}%;">
                 </div>
               </div>
               <div style="text-align:center;">
@@ -1958,40 +1982,47 @@
           </div>
         </div>`;
     } else {
-      // STYLE D: 賽博跑格座艙（開啟聲浪自動切換！）
+      // STYLE D: 賽博跑格座艙（1:1 還原 CenterHomeOverlayController.kt buildStyleD！）
       const dCol = DRIVE_COLORS[S.driveMode];
+      const sp = window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx];
       vp.innerHTML = `
-        <div class="theme-root" style="background:#070b12;">
+        <div class="theme-root" style="background:#0a101c;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div><div style="font-size:12px; font-weight:900; letter-spacing:0.16em;">LUXGEN n7 PRO · SPORT D</div><div style="font-size:8.5px; color:#64748b;">總里程 ${S.odo.toLocaleString()} km</div></div>
-            <div style="font-size:10.5px; font-weight:700; color:#cbd5e1;">${hm} · 24.5°C</div>
+            <div>
+              <div style="font-size:12px; font-weight:900; letter-spacing:0.14em; color:#f8fafc;">LUXGEN n7 PRO</div>
+              <div style="font-size:8px; color:#64748b;">總里程 ${S.odo.toLocaleString()} km · ${sp.name.split('（')[0]}</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <button class="tb-btn" data-act="demo9s" style="background:rgba(239,68,68,0.22); border-color:#ef4444; color:#fecaca; font-size:8px;">▶ 9秒換檔</button>
+              <span style="font-size:10px; font-weight:700; color:#cbd5e1;">${hm} · 24.5°C</span>
+            </div>
           </div>
           <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px;">
-            ${DRIVE_NAMES.map((n, i) => `<button data-dmode="${i}" style="padding:6px; border-radius:8px; font-size:11px; font-weight:800; cursor:pointer; background:${S.driveMode === i ? DRIVE_COLORS[i] + '38' : '#131b28'}; border:1.4px solid ${S.driveMode === i ? DRIVE_COLORS[i] : 'rgba(100,116,139,0.35)'}; color:${S.driveMode === i ? '#fff' : '#94a3b8'};">${n}</button>`).join('')}
+            ${DRIVE_NAMES.map((n, i) => `<button data-dmode="${i}" style="padding:5.5px; border-radius:8px; font-size:10.5px; font-weight:800; cursor:pointer; background:${S.driveMode === i ? DRIVE_COLORS[i] + '38' : '#131b28'}; border:1.4px solid ${S.driveMode === i ? DRIVE_COLORS[i] : 'rgba(100,116,139,0.28)'}; color:${S.driveMode === i ? '#fff' : '#94a3b8'};">${n}</button>`).join('')}
           </div>
-          <div class="hero-car-stage" style="min-height:112px;">
-            <div class="hero-car-glow" style="background:radial-gradient(ellipse at 50% 72%, ${dCol}44, transparent 72%);"></div>
-            <div style="position:absolute; left:8px; top:2px; width:64px; height:64px; border-radius:50%; border:3.5px solid #38bdf8; background:rgba(7,11,18,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
-              <strong style="font-size:13px;">${S.soc}%</strong><span style="font-size:8px; color:#7dd3fc;">${rangeKm} km</span>
+          <div class="hero-car-stage" style="min-height:164px; margin:-4px -8px;">
+            <div style="position:absolute; left:10px; top:4px; width:72px; height:72px; border-radius:50%; border:3.5px solid #38bdf8; background:rgba(10,16,28,0.82); box-shadow:0 0 18px rgba(56,189,248,0.25); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
+              <strong style="font-size:14px;">${S.soc}%</strong><span style="font-size:8px; color:#7dd3fc;">${rangeKm} km</span>
             </div>
-            <div style="position:absolute; right:8px; top:2px; width:64px; height:64px; border-radius:50%; border:3.5px solid ${dCol}; background:rgba(7,11,18,0.8); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
-              <strong style="font-size:12.5px;">48°C</strong><span style="font-size:7.5px; color:#fda4af;">${S.sentryOn ? '哨兵開' : '待命'}</span>
+            <div style="position:absolute; right:10px; top:4px; width:72px; height:72px; border-radius:50%; border:3.5px solid ${dCol}; background:rgba(10,16,28,0.82); box-shadow:0 0 18px ${dCol}44; display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:4;">
+              <strong style="font-size:13px;">48°C</strong><span style="font-size:7.5px; color:#fda4af;">${S.sentryOn ? '哨兵開' : '待命'}</span>
             </div>
-            ${buildHeroCarHtml(false, 224, 'margin-top:16px;')}
+            ${buildHeroCarHtml(false, 316, 'margin-top:26px;')}
           </div>
           ${buildPill8Html()}
-          <div class="glass" style="border-color:${dCol}66;">${buildMediaHtml('#fb7185', true)}${dockHtml}</div>
-          <div style="display:grid; grid-template-columns:1.15fr 0.85fr; gap:6px;">
-            <div class="glass" style="border-color:rgba(56,189,248,0.45); display:flex; align-items:center; justify-content:space-around; padding:6px 4px;">
-              <div style="text-align:center;"><div style="width:46px; height:46px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="l+"><span style="font-size:6.5px; color:#94a3b8;">DRIVER</span><strong style="font-size:11px;">${S.tempL.toFixed(1)}°</strong></div></div>
-              <div style="display:flex; flex-direction:column; align-items:center; gap:3px;">
-                <button class="hvac-step" data-act="fanUp">+</button>
-                <span style="font-size:9px; color:#7dd3fc; font-weight:800;">風 ${S.fan}</span>
-                <button class="hvac-step" data-act="fanDn">-</button>
+          <div class="glass" style="border-color:${dCol}66; padding:6px 8px;">${buildMediaHtml('#ef4444', true)}${dockHtml}</div>
+          <div style="display:grid; grid-template-columns:1.18fr 0.82fr; gap:6px;">
+            <div class="glass" style="border-color:rgba(56,189,248,0.42); display:flex; align-items:center; justify-content:space-around; padding:6px 4px;">
+              <div style="text-align:center;"><div style="width:50px; height:50px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="l+"><span style="font-size:6px; color:#94a3b8;">DRIVER</span><strong style="font-size:11.5px;">${S.tempL.toFixed(1)}°</strong></div></div>
+              <div style="display:flex; flex-direction:column; align-items:center; gap:2.5px;">
+                <button class="hvac-step" data-act="fanUp" style="width:24px; height:17px;">+</button>
+                <span style="font-size:8.5px; color:#7dd3fc; font-weight:800;">風 ${S.fan}</span>
+                <button class="hvac-step" data-act="fanDn" style="width:24px; height:17px;">-</button>
+                <button class="hvac-pill ${S.recirc ? 'on' : ''}" data-hp="recirc" style="font-size:7px; padding:1.5px 5px; margin-top:1px;">內循環</button>
               </div>
-              <div style="text-align:center;"><div style="width:46px; height:46px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="r+"><span style="font-size:6px; color:#94a3b8;">PASS</span><strong style="font-size:11px;">${S.tempR.toFixed(1)}°</strong></div></div>
+              <div style="text-align:center;"><div style="width:50px; height:50px; border-radius:50%; border:3px solid #38bdf8; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer;" data-ht="r+"><span style="font-size:6px; color:#94a3b8;">PASS</span><strong style="font-size:11.5px;">${S.tempR.toFixed(1)}°</strong></div></div>
             </div>
-            <div class="glass" style="border-color:rgba(56,189,248,0.45); display:flex; align-items:center; justify-content:space-around;">
+            <div class="glass" style="border-color:rgba(56,189,248,0.42); display:flex; align-items:center; justify-content:space-around; padding:6px 4px;">
               <div style="font-size:9px; color:#38bdf8; font-weight:800; line-height:2.4;">41<br>42</div>
               <img src="assets/cluster_n7_car_top_cutout.png" style="height:64px;">
               <div style="font-size:9px; color:#38bdf8; font-weight:800; line-height:2.4;">42<br>42</div>
@@ -2013,7 +2044,13 @@
     vp.querySelectorAll('[data-act]').forEach(el => {
       const act = el.dataset.act;
       if (act === 'fan') {
-        el.oninput = () => { S.fan = Number(el.value); updateBottomBar(); };
+        el.oninput = () => {
+          S.fan = Number(el.value);
+          el.style.setProperty('--pct', `${Math.round((S.fan / 9) * 100)}%`);
+          const lbl = el.parentElement && el.parentElement.querySelector('.fan-lbl');
+          if (lbl) lbl.textContent = lbl.textContent.includes('風量') ? `風量 ${S.fan}` : `風 ${S.fan}`;
+          updateBottomBar();
+        };
         return;
       }
       el.onclick = () => runAction(act);
@@ -2202,6 +2239,9 @@
       S.fan = Math.min(9, S.fan + 1); updateBottomBar();
     } else if (act === 'fanDn') {
       S.fan = Math.max(0, S.fan - 1); updateBottomBar();
+    } else if (act === 'demo9s') {
+      triggerExhaustDemo9s();
+      return;
     } else if (act === 'gt6Probe') {
       S.gt6Status = '探測中';
       renderCenterTheme();
@@ -2400,10 +2440,14 @@
         row('切換 READY 起動音效', 'R1 光能展開 / R2 清亮雙音 / R3 低沉脈衝 / 靜音', S.readySound, S.readySound !== 'OFF', 'p_readySound');
     } else if (S.activePanelCat === 'audio') {
       const sp = window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx];
+      const am = window.N7Audio.getAcousticMode();
+      const amNames = { street: '街道 Street', track: '賽道 Track', cabin: '車艙 Cabin' };
       list.innerHTML =
-        row('車內超跑模擬聲浪（48kHz）', `${sp.name}（${sp.desc}）· 按住「⚡加速」試聽`, S.engineCabin ? '開啟' : '關閉', S.engineCabin, 'p_ecab') +
-        row('車外 AVAS 超跑聲浪', `延遲 ${S.lockSoundAppOff ? '0.17 秒' : '1.05 秒（建議停用 LockSound）'}`, S.engineAvas ? '開啟' : '關閉', S.engineAvas, 'p_eavas') +
+        row('車內超跑模擬聲浪（48kHz）', `${sp.name}（${sp.desc}）· 按住加速或拉車速自動換檔`, S.engineCabin ? '開啟' : '關閉', S.engineCabin, 'p_ecab') +
+        row('車外 AVAS 超跑聲浪', `延遲 ${S.lockSoundAppOff ? '0.17 秒' : '1.05 秒'} · 220Hz 高通泛音激勵`, S.engineAvas ? '開啟' : '關閉', S.engineAvas, 'p_eavas') +
         row('切換 6 款超跑車型', `目前第 ${S.supercarIdx + 1}/6 款：${sp.name}`, '換車型', true, 'p_spnext', 'mint') +
+        row('聲學模式（Street / Track / Cabin）', `目前：${amNames[am]}（影響換檔時機、排氣閥門與 EQ）`, am.toUpperCase(), true, 'p_amode') +
+        row('▶ 9 秒實機換檔示範', '怠速 → P檔拉轉 → D檔 0–185km/h 連續升檔 → 收油降檔放炮', '▶ 試聽', true, 'p_demo9s', 'mint') +
         row('車外大聲公＆台灣真人語音', '全檔位皆可播放、換檔不中斷（點右側立即播報）', '📢 試播', true, 'p_avasSpeak') +
         row('內建鎖車音效（免裝 LockSound）', `夜間降低音量：${S.lockNightMode ? '開' : '關'} · 支援上鎖／解鎖試聽`, '▶ 試聽', S.lockSoundOn, 'p_lockTest');
     } else if (S.activePanelCat === 'sentry') {
@@ -2470,6 +2514,17 @@
           S.supercarIdx = (S.supercarIdx + 1) % 6;
           const sp = window.N7Audio.setPreset(S.supercarIdx, S.engineCabin, S.engineAvas);
           toast(`超跑聲浪切換為：${sp.name}（${sp.desc}）`);
+        }
+        else if (id === 'p_amode') {
+          const arr = ['street', 'track', 'cabin'];
+          const names = { street: '街道 Street', track: '賽道 Track', cabin: '車艙 Cabin' };
+          const next = arr[(arr.indexOf(window.N7Audio.getAcousticMode()) + 1) % arr.length];
+          window.N7Audio.setAcousticMode(next);
+          toast(`聲學模式切換為：${names[next]}`);
+        }
+        else if (id === 'p_demo9s') {
+          document.getElementById('n7PanelOverlay').classList.remove('show');
+          triggerExhaustDemo9s();
         }
         else if (id === 'p_avasSpeak') { triggerAvasBroadcast(); }
         else if (id === 'p_lockTest') { window.N7Audio.playLockSound(true, false); toast('▶ 已透過車外 AVAS 試聽上鎖音效'); }
@@ -2584,8 +2639,19 @@
     renderCenterTheme();
   };
   document.getElementById('btnDoorDemo').onclick = () => runAction('door');
+  function triggerExhaustDemo9s() {
+    if (!S.engineCabin && !S.engineAvas) {
+      S.engineCabin = true;
+      syncExhaustToDMode(true, `車內超跑聲浪（${window.N7Audio.SUPERCAR_PRESETS[S.supercarIdx].name}）`);
+      renderCenterTheme();
+    }
+    window.N7Audio.triggerDemo();
+    toast('🏎 啟動實機 9 秒換檔示範：P 檔拉轉 → D 檔連續升檔 D1–D5 → 收油放炮！');
+  }
+
   document.getElementById('btnSentryTop').onclick = () => toggleSentry();
   document.getElementById('btnAvasQuick').onclick = () => triggerAvasBroadcast();
+  document.getElementById('btnExhaustDemo').onclick = () => triggerExhaustDemo9s();
 
   // Cluster mode tabs
   document.querySelectorAll('#clusterModeTabs .c-tab').forEach(b => {
@@ -2653,18 +2719,22 @@
 
   // Pedals & Speed Slider
   const speedSlider = document.getElementById('speedSlider');
-  let accelHeld = false, brakeHeld = false;
+  let accelHeld = false, brakeHeld = false, sliderPinned = false;
   const btnAccel = document.getElementById('btnAccel');
   const btnBrake = document.getElementById('btnBrake');
   btnAccel.addEventListener('pointerdown', () => {
-    if (S.gear === 'P') { setGear('D'); }
+    sliderPinned = false;
     S.ready = true; accelHeld = true; btnAccel.classList.add('held');
+    if ((S.gear === 'P' || S.gear === 'N') && !(S.engineCabin || S.engineAvas)) {
+      setGear('D');
+    }
   });
   const releaseAccel = () => { accelHeld = false; btnAccel.classList.remove('held'); };
   btnAccel.addEventListener('pointerup', releaseAccel);
   btnAccel.addEventListener('pointerleave', releaseAccel);
 
   btnBrake.addEventListener('pointerdown', () => {
+    sliderPinned = false;
     brakeHeld = true; S.braking = true; btnBrake.classList.add('held');
     if (S.gear === 'P') triggerReadyEffect();
   });
@@ -2673,6 +2743,7 @@
   btnBrake.addEventListener('pointerleave', releaseBrake);
 
   speedSlider.oninput = () => {
+    sliderPinned = true;
     S.speed = Number(speedSlider.value);
     if (S.speed > 0 && S.gear === 'P') setGear('D');
     if (S.speed > 0) S.ready = true;
@@ -2803,18 +2874,25 @@
     lastTs = ts;
     S.t += dt;
 
-    // Physics: Accelerator / Brake / Coasting
-    if (accelHeld && S.gear !== 'P' && S.gear !== 'N') {
-      S.throttle = Math.min(1, S.throttle + dt * 3.5);
-      const maxS = S.gear === 'R' ? 22 : 160;
-      const gain = S.driveMode === 2 ? 42 : S.driveMode === 1 ? 30 : 20;
-      S.speed = Math.min(maxS, S.speed + gain * dt);
-      speedSlider.value = Math.round(S.speed);
-      document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+    // Physics: Accelerator (P/N free-rev or D/R accelerate to 220 km/h) / Brake / Natural Coasting
+    if (accelHeld) {
+      S.throttle = Math.min(1, S.throttle + dt * 3.8);
+      if (S.gear !== 'P' && S.gear !== 'N') {
+        const maxS = S.gear === 'R' ? 24 : 220;
+        const gain = S.driveMode === 2 ? 46 : S.driveMode === 1 ? 34 : 24;
+        S.speed = Math.min(maxS, S.speed + gain * dt);
+        speedSlider.value = Math.round(S.speed);
+        document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+      }
     } else {
-      S.throttle = Math.max(0, S.throttle - dt * 4.5);
+      S.throttle = Math.max(0, S.throttle - dt * 5.2);
       if (brakeHeld && S.speed > 0) {
-        S.speed = Math.max(0, S.speed - 65 * dt);
+        S.speed = Math.max(0, S.speed - 75 * dt);
+        speedSlider.value = Math.round(S.speed);
+        document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
+      } else if (!sliderPinned && S.speed > 0 && S.gear !== 'P') {
+        // Gentle natural coasting deceleration so releasing accel triggers overrun crackle pops & downshifts!
+        S.speed = Math.max(0, S.speed - 16 * dt);
         speedSlider.value = Math.round(S.speed);
         document.getElementById('speedLabel').textContent = `${Math.round(S.speed)} km/h`;
       }

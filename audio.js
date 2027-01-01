@@ -1,15 +1,14 @@
 /**
- * n7 Pro × GT6 WebAudio Sound Engine (1:1 Port of Real APK SupercarWaveguideDsp.kt + EngineSynthDsp.kt!)
+ * n7 Pro × GT6 WebAudio Sound Engine (1:1 Port of Real APK SupercarWaveguideDsp.kt + EngineSynthDsp.kt + EngineSoundController.kt!)
  *
  * - 6 Physical Multi-Cylinder Waveguide Supercars (911 GT3 RS, Aventador SVJ, Huracán STO,
  *   McLaren 765LT, Temerario, 911 Turbo S) ported 1:1 from `SupercarWaveguideDsp.kt` / `EngineSynthDsp.kt`
- *   (MIT-licensed `supercar-engine-sound`, Copyright (c) 2026 Justin Gaudelli):
- *   per-cylinder C¹ firing pulses, firing order, bank A/B asymmetry, header/collector/muffler/tailpipe
- *   fractional-delay combs, Doppler pipe scaling, 4-pole rasp shriek, intake formants, turbo spool/whine/whoosh/BOV,
- *   overrun crackle pops, cold-start crank + catch bark + flare, real 7/8-speed PDK/ISR gearbox,
- *   Mid/Side stereo mixer, asymmetric tanh drive, Street/Track/Cabin EQ, RMS compressor, ceiling clip.
- * - Runs off-main-thread via WebAudio AudioWorklet (with automatic ScriptProcessorNode fallback).
- * - Built-in Lock / Unlock AVAS Chime, Turn Signal Click, Boot Welcome Chimes, READY R1/R2/R3, and AVAS TTS.
+ *   (MIT-licensed `supercar-engine-sound`, Copyright (c) 2026 Justin Gaudelli).
+ * - Exact `inferredThrottle` from `EngineSynthDsp.kt` so dragging the speed slider shifts cleanly
+ *   through D1 -> D2 -> D3 -> D4 -> D5 -> D6 instead of getting stuck at redline in D1!
+ * - Exact `EngineSoundController.kt` 2.0x cabin makeup gain + fast dynamic peak limiter + soft-clipper,
+ *   and AVAS 220 Hz HPF + harmonic exciter when exterior AVAS is active.
+ * - Exact 9-second APK `triggerDemo()` curve (idle -> P-gear revs -> D-gear 0-155 km/h upshifts -> decel pops).
  */
 window.N7Audio = (() => {
   'use strict';
@@ -22,7 +21,18 @@ window.N7Audio = (() => {
   let engineActive = false;
   let currentPreset = 0;
   let acousticMode = 'street'; // 'street' | 'track' | 'cabin'
-  let liveState = { rpm: 900, virtualGear: 1, boost: 0, crackle: false, bov: false, active: false };
+  let liveState = {
+    rpm: 900,
+    virtualGear: 1,
+    gear: 'P',
+    speedKmh: 0,
+    throttle: 0,
+    boost: 0,
+    crackle: false,
+    bov: false,
+    demoActive: false,
+    active: false,
+  };
 
   const SUPERCAR_PRESETS = [
     { id: 'gt3rs',     name: '911 GT3 RS（水平六缸）',   desc: '4.0L 自然進氣 9,000 轉 · 7 速 PDK 物理波導', redline: 9000 },
@@ -33,8 +43,7 @@ window.N7Audio = (() => {
     { id: 'turbos',    name: '911 Turbo S（六缸渦輪）',  desc: '3.7L 水平六缸雙渦輪 7,200 轉 · 低沉厚實',     redline: 7200 },
   ];
 
-  // ==================== 1:1 PORT OF SupercarWaveguideDsp.kt + EngineSynthDsp.kt ====================
-  // Self-contained DSP factory so it can run identically in AudioWorkletGlobalScope OR main-thread fallback.
+  // ==================== 1:1 PORT OF SupercarWaveguideDsp.kt + EngineSynthDsp.kt + EngineSoundController.kt ====================
   function createWaveguideDspSource() {
     return `
       const TWO_PI = Math.PI * 2;
@@ -60,6 +69,13 @@ window.N7Audio = (() => {
         const y = a <= k ? a : k + span * Math.tanh((a - k) / span);
         const clipped = y < ceiling ? y : ceiling;
         return x < 0 ? -clipped : clipped;
+      }
+      function softLimit(x, knee, ceiling) {
+        const a = Math.abs(x);
+        if (a <= knee) return x;
+        const span = ceiling - knee;
+        const y = knee + span * Math.tanh((a - knee) / span);
+        return x < 0 ? -y : y;
       }
 
       const DEFAULT_TURBO = {
@@ -183,8 +199,7 @@ window.N7Audio = (() => {
           this.base = Math.max(1, delayS * sr);
           this.len = Math.floor(this.base) + 4;
           this.buf = new Float64Array(this.len);
-          this.w = 0;
-          this.g = g;
+          this.w = 0; this.g = g;
           this.c = 1 - Math.exp(-TWO_PI * lpHz / sr);
           this.lp = 0;
           this.minD = Math.max(1, this.base * minScale);
@@ -193,12 +208,9 @@ window.N7Audio = (() => {
         tick(x, scale = 1.0) {
           let d = this.base * scale;
           if (d < this.minD) d = this.minD;
-          const di = d | 0;
-          const f = d - di;
-          let i0 = this.w - di;
-          if (i0 < 0) i0 += this.len;
-          let i1 = i0 - 1;
-          if (i1 < 0) i1 += this.len;
+          const di = d | 0, f = d - di;
+          let i0 = this.w - di; if (i0 < 0) i0 += this.len;
+          let i1 = i0 - 1; if (i1 < 0) i1 += this.len;
           const v = this.buf[i0] + f * (this.buf[i1] - this.buf[i0]);
           this.lp += this.c * (v - this.lp) + ANTI_DENORMAL;
           const y = x + this.g * this.lp;
@@ -246,11 +258,8 @@ window.N7Audio = (() => {
         reset() { this.s0 = 0; this.s1 = 0; this.s2 = 0; }
         set(kd, ka) { this.k0 = kd; this.ka = ka; this.k1 = kd * ka; this.k2 = kd * ka * ka; }
         add(amp, frac) {
-          const f0 = Math.pow(this.k0, frac);
-          const fa = Math.pow(this.ka, frac);
-          this.s0 += amp * f0;
-          this.s1 += amp * f0 * fa;
-          this.s2 += amp * f0 * fa * fa;
+          const f0 = Math.pow(this.k0, frac), fa = Math.pow(this.ka, frac);
+          this.s0 += amp * f0; this.s1 += amp * f0 * fa; this.s2 += amp * f0 * fa * fa;
         }
         decay() {
           this.s0 *= this.k0; this.s1 *= this.k1; this.s2 *= this.k2;
@@ -873,7 +882,22 @@ window.N7Audio = (() => {
           this.gear = 'P';
           this.speedKmh = 0;
           this.rawThrottle = 0;
-          this.gain = 0.65;
+          this.throttleAvailable = false;
+          this.cabinOn = true;
+          this.avasOn = false;
+          this.gain = 0.72;
+          // Exact EngineSoundController.kt cabin peak limiter + AVAS 220Hz HPF & exciter!
+          this.cabinLimEnv = 0;
+          this.limAtk = 1 - Math.exp(-1 / (0.0005 * sr));
+          this.limRel = 1 - Math.exp(-1 / (0.055 * sr));
+          const rc = 1 / (TWO_PI * 220);
+          this.avasHpAlpha = rc / (rc + 1 / sr);
+          this.avasHpPrevIn = 0; this.avasHpPrevOut = 0; this.avasPrePrev = 0;
+          this.demoRemainingSec = 0;
+          this.demoElapsedSec = 0;
+          this.effGear = 'P';
+          this.effSpeedKmh = 0;
+          this.effThrottle = 0;
           this.reset(true);
         }
         setProfile(id, withCrank = true) {
@@ -881,14 +905,38 @@ window.N7Audio = (() => {
           else this.wg.reset();
           this.reset(withCrank);
         }
+        triggerDemo() {
+          this.demoElapsedSec = 0;
+          this.demoRemainingSec = 9.0;
+          this.crankTimerSec = 0;
+          this.flareTimerSec = -1;
+          this.virtualGear = 1;
+          this.shiftCooldownSec = 0;
+        }
+        stopDemo() { this.demoRemainingSec = 0; }
+        sampleDemoCurve(t) {
+          if (t < 0.7) return ['P', 0, 0.0];
+          if (t < 1.55) return ['P', 0, 0.95];
+          if (t < 2.25) return ['P', 0, 0.0];
+          if (t < 2.85) return ['P', 0, 0.72];
+          if (t < 3.45) return ['P', 0, 0.0];
+          if (t < 7.2) {
+            const u = clamp((t - 3.45) / 3.75, 0, 1);
+            return ['D', 185 * u * (0.65 + 0.35 * u), 0.94];
+          }
+          const u = clamp((t - 7.2) / 1.8, 0, 1);
+          return ['D', 185 * (1 - u), 0.0];
+        }
         reset(withCrank = false) {
           this.wg.reset();
           const spec = this.wg.spec;
           if (withCrank) { this.crankTimerSec = spec.crankS; this.flareTimerSec = -1; this.rpm = 230; }
           else { this.crankTimerSec = 0; this.flareTimerSec = -1; this.rpm = spec.idleRpm; }
-          this.smoothThrottle = 0; this.shiftThrottle = 0; this.smoothSpeedKmh = 0; this.accelMps2 = 0;
+          this.smoothThrottle = 0; this.shiftThrottle = 0; this.prevSpeedKmh = 0;
+          this.smoothSpeedKmh = 0; this.accelMps2 = 0; this.inferredThrottle = 0;
           this.virtualGear = 1; this.shiftCutSec = 0; this.shiftBangAmount = 0; this.shiftCooldownSec = 0;
           this.lastShiftDir = 0; this.lastShiftAgoSec = 10; this.limiterPhase = 0; this.lopePhase = 0;
+          this.cabinLimEnv = 0; this.avasHpPrevIn = 0; this.avasHpPrevOut = 0; this.avasPrePrev = 0;
         }
         coupledRpm(speedMps, g, spec) {
           const ratio = spec.gearRatios[clamp(g - 1, 0, spec.gearRatios.length - 1)];
@@ -897,22 +945,51 @@ window.N7Audio = (() => {
         step(outL, outR) {
           const dt = outL.length / this.sr;
           const spec = this.wg.spec;
-          const aggressive = this.mode === 'track';
-          const loadTau = this.rawThrottle > this.smoothThrottle ? 0.045 : 0.095;
-          this.smoothThrottle += (this.rawThrottle - this.smoothThrottle) * (1 - Math.exp(-dt / loadTau));
-          const throttle = this.smoothThrottle;
+          const demoOn = this.demoRemainingSec > 0;
+          let effGear, effSpeedKmh, targetThrottle;
 
+          if (demoOn) {
+            const d = this.sampleDemoCurve(this.demoElapsedSec);
+            effGear = d[0]; effSpeedKmh = d[1]; targetThrottle = d[2];
+            this.demoElapsedSec += dt;
+            this.demoRemainingSec = Math.max(0, this.demoRemainingSec - dt);
+          } else {
+            effGear = this.gear;
+            effSpeedKmh = clamp(this.speedKmh, 0, 260);
+            if (this.throttleAvailable) {
+              targetThrottle = clamp(this.rawThrottle, 0, 1);
+            } else {
+              // Exact EngineSynthDsp.kt inferredThrottle when dragging speed slider without pedal!
+              const accelKmhS = (effSpeedKmh - this.prevSpeedKmh) / Math.max(0.001, dt);
+              const targetInf = (effGear === 'P' || effGear === 'N' || effSpeedKmh < 1.0)
+                ? 0.0
+                : clamp((effSpeedKmh / 140) * 0.45 + clamp(accelKmhS / 14, 0, 0.75), 0, 1);
+              this.inferredThrottle += (targetInf - this.inferredThrottle) * (1 - Math.exp(-dt / 0.08));
+              targetThrottle = this.inferredThrottle;
+            }
+            this.prevSpeedKmh = effSpeedKmh;
+          }
+
+          this.effGear = effGear;
+          this.effSpeedKmh = effSpeedKmh;
+
+          const loadTau = targetThrottle > this.smoothThrottle ? 0.045 : 0.095;
+          this.smoothThrottle += (targetThrottle - this.smoothThrottle) * (1 - Math.exp(-dt / loadTau));
+          const throttle = this.smoothThrottle;
+          this.effThrottle = throttle;
+
+          const aggressive = this.mode === 'track' || demoOn;
           const prevSpd = this.smoothSpeedKmh;
-          this.smoothSpeedKmh += (this.speedKmh - this.smoothSpeedKmh) * (1 - Math.exp(-dt / 0.10));
+          this.smoothSpeedKmh += (effSpeedKmh - this.smoothSpeedKmh) * (1 - Math.exp(-dt / 0.10));
           const rawAcc = ((this.smoothSpeedKmh - prevSpd) / 3.6) / Math.max(0.001, dt);
           this.accelMps2 += (rawAcc - this.accelMps2) * (1 - Math.exp(-dt / 0.18));
-          this.shiftThrottle += (throttle - this.shiftThrottle) * (1 - Math.exp(-dt / 0.35));
+          this.shiftThrottle += (throttle - this.shiftThrottle) * (1 - Math.exp(-dt / 0.25));
 
           if (this.shiftCutSec > 0) this.shiftCutSec = Math.max(0, this.shiftCutSec - dt);
           if (this.shiftCooldownSec > 0) this.shiftCooldownSec = Math.max(0, this.shiftCooldownSec - dt);
           this.lastShiftAgoSec += dt;
 
-          const inNeutralOrPark = (this.gear === 'P' || this.gear === 'N') && this.speedKmh < 1.5;
+          const inNeutralOrPark = (effGear === 'P' || effGear === 'N') && effSpeedKmh < 1.5;
           let cutOut = 0, combOut = 1, starterOut = 0, twoStepOut = 0, loadOut = throttle;
 
           if (this.crankTimerSec > 0) {
@@ -949,9 +1026,9 @@ window.N7Audio = (() => {
               } else this.limiterPhase = 0;
             } else {
               const k = spec.redlineRpm / 9000;
-              const upLight = (aggressive ? 5200 : 3200) * k, upFull = spec.redlineRpm - 150, upCurve = aggressive ? 1.0 : 1.4;
-              const downLight = (aggressive ? 2600 : 1400) * k, downFull = (aggressive ? 5600 : 4800) * k;
-              const brakeDown = (aggressive ? 3900 : 2900) * k, brakeNoUpFloor = (aggressive ? 5600 : 4600) * k, hyst = 900 * k;
+              const upLight = (aggressive ? 4800 : 3100) * k, upFull = spec.redlineRpm - 220, upCurve = aggressive ? 1.0 : 1.35;
+              const downLight = (aggressive ? 2500 : 1400) * k, downFull = (aggressive ? 5400 : 4600) * k;
+              const brakeDown = (aggressive ? 3900 : 2900) * k, brakeNoUpFloor = (aggressive ? 5600 : 4600) * k, hyst = 850 * k;
               const uShift = clamp((this.shiftThrottle - 0.20) / 0.72, 0, 1);
               const upRpm = upLight + (upFull - upLight) * Math.pow(uShift, upCurve);
               let downRpm = downLight + (downFull - downLight) * Math.pow(clamp(this.shiftThrottle, 0, 1), 2);
@@ -962,14 +1039,15 @@ window.N7Audio = (() => {
               let g = clamp(this.virtualGear, 1, maxGear);
               const curRpm = this.coupledRpm(speedMps, g, spec);
               const lowRpm = g > 1 ? this.coupledRpm(speedMps, g - 1, spec) : 0;
-              const minInt = aggressive ? 0.55 : 0.70;
-              const hitRed = curRpm >= spec.redlineRpm * 0.97;
+              const minInt = aggressive ? 0.38 : 0.48;
+              const hitRed = curRpm >= spec.redlineRpm * 0.94;
+              // Always allow upshift at redline even during fast slider drags; otherwise require shiftThrottle >= 0.08
               const wantUp = g < maxGear && (this.shiftCooldownSec <= 0 || hitRed) &&
-                !(this.lastShiftDir === -1 && this.lastShiftAgoSec < 1.5 && !hitRed) &&
-                curRpm >= upRpm && this.shiftThrottle >= 0.08 && (!braking || curRpm >= brakeNoUpFloor);
+                !(this.lastShiftDir === -1 && this.lastShiftAgoSec < 1.2 && !hitRed) &&
+                curRpm >= upRpm && (this.shiftThrottle >= 0.08 || hitRed) && (!braking || curRpm >= brakeNoUpFloor || hitRed);
               const hardStop = g > 1 && this.smoothSpeedKmh < 10;
               const decelDn = g > 1 && this.shiftCooldownSec <= 0 &&
-                !(this.lastShiftDir === 1 && this.lastShiftAgoSec < 1.5 && !hardStop) &&
+                !(this.lastShiftDir === 1 && this.lastShiftAgoSec < 1.2 && !hardStop) &&
                 curRpm < downRpm && lowRpm < upRpm - hyst;
               const kickDn = g > 1 && this.shiftCooldownSec <= 0 && this.shiftThrottle >= 0.85 &&
                 lowRpm <= 6500 * k && lowRpm < upRpm - hyst * 0.5;
@@ -978,15 +1056,15 @@ window.N7Audio = (() => {
               if (wantUp) {
                 g++;
                 const cutDur = aggressive ? spec.aggUpshiftCutS : spec.upshiftCutS;
-                if (throttle >= (aggressive ? 0.20 : 0.45)) {
+                if (throttle >= (aggressive ? 0.18 : 0.35) || hitRed) {
                   this.shiftCutSec = cutDur;
-                  this.shiftBangAmount = aggressive ? spec.aggUpshiftBang : 0;
-                  if (throttle >= 0.50) this.wg.triggerShiftCrack(throttle);
+                  this.shiftBangAmount = aggressive ? spec.aggUpshiftBang : 0.35;
+                  if (throttle >= 0.40 || hitRed) this.wg.triggerShiftCrack(Math.max(0.65, throttle));
                 }
                 this.shiftCooldownSec = minInt; this.lastShiftDir = 1; this.lastShiftAgoSec = 0;
               } else if (hardStop || decelDn || kickDn) {
                 g--; didDn = true;
-                this.shiftCooldownSec = hardStop ? 0.20 : kickDn ? 0.30 : braking ? 0.35 : minInt;
+                this.shiftCooldownSec = hardStop ? 0.18 : kickDn ? 0.28 : braking ? 0.32 : minInt;
                 this.lastShiftDir = -1; this.lastShiftAgoSec = 0;
               }
               this.virtualGear = g;
@@ -1003,7 +1081,40 @@ window.N7Audio = (() => {
               }
             }
           }
-          this.wg.render(outL, outR, this.rpm, loadOut, cutOut, combOut, starterOut, twoStepOut, this.mode, this.gain);
+
+          // Render base unity waveguide stereo PCM
+          this.wg.render(outL, outR, this.rpm, loadOut, cutOut, combOut, starterOut, twoStepOut, this.mode, 1.0);
+
+          // Exact EngineSoundController.kt Output Bus Processing:
+          // - Cabin: 2.0x (+6 dB) baseline makeup gain + fast dynamic peak limiter + soft-clipper
+          // - Exterior AVAS-only: 220 Hz HPF + harmonic exciter (bumper speaker acoustic projection)
+          const avasOnly = this.avasOn && !this.cabinOn;
+          const effGain = clamp(this.gain, 0.1, 2.0) * (avasOnly ? 1.5 : 2.0);
+          const limThresh = 0.88;
+          for (let i = 0; i < outL.length; i++) {
+            if (avasOnly) {
+              const monoIn = (outL[i] + outR[i]) * 0.5;
+              const excited = Math.tanh(monoIn * 4.2 + 0.42 * monoIn * Math.abs(monoIn) * 3.8);
+              const hp = this.avasHpAlpha * (this.avasHpPrevOut + excited - this.avasHpPrevIn);
+              this.avasHpPrevIn = excited; this.avasHpPrevOut = hp;
+              const bright = hp + 0.45 * (hp - this.avasPrePrev);
+              this.avasPrePrev = hp;
+              const driven = bright * 1.65 * effGain;
+              const a = Math.abs(driven);
+              this.cabinLimEnv += (a - this.cabinLimEnv) * (a > this.cabinLimEnv ? this.limAtk : this.limRel);
+              const lg = this.cabinLimEnv > limThresh ? limThresh / this.cabinLimEnv : 1;
+              const y = softLimit(driven * lg, 0.84, 0.96);
+              outL[i] = y; outR[i] = y;
+            } else {
+              const rawL = outL[i] * effGain;
+              const rawR = outR[i] * effGain;
+              const fp = Math.max(Math.abs(rawL), Math.abs(rawR));
+              this.cabinLimEnv += (fp - this.cabinLimEnv) * (fp > this.cabinLimEnv ? this.limAtk : this.limRel);
+              const lg = this.cabinLimEnv > limThresh ? limThresh / this.cabinLimEnv : 1;
+              outL[i] = softLimit(rawL * lg, 0.86, 0.98);
+              outR[i] = softLimit(rawR * lg, 0.86, 0.98);
+            }
+          }
         }
       }
     `;
@@ -1042,12 +1153,21 @@ window.N7Audio = (() => {
                 this.sim.setProfile(d.profile || 'gt3rs', !!d.crank);
               } else if (d.type === 'preset') {
                 this.sim.setProfile(d.profile || 'gt3rs', !!d.crank);
+              } else if (d.type === 'demo') {
+                this.active = true;
+                this.sim.triggerDemo();
+              } else if (d.type === 'stopDemo') {
+                this.sim.stopDemo();
               } else if (d.type === 'stop') {
                 this.active = false;
+                this.sim.stopDemo();
               } else if (d.type === 'telemetry') {
                 this.sim.gear = d.gear;
                 this.sim.speedKmh = d.speedKmh;
                 this.sim.rawThrottle = d.throttle;
+                this.sim.throttleAvailable = !!d.throttleAvailable;
+                this.sim.cabinOn = !!d.cabinOn;
+                this.sim.avasOn = !!d.avasOn;
                 this.sim.gain = d.gain;
                 if (d.mode) this.sim.mode = d.mode;
               }
@@ -1063,20 +1183,24 @@ window.N7Audio = (() => {
               return true;
             }
             this.sim.step(outL, outR);
-            if (++this.reportCounter >= 12) {
+            if (++this.reportCounter >= 8) {
               this.reportCounter = 0;
               this.port.postMessage({
                 rpm: this.sim.rpm,
                 virtualGear: this.sim.virtualGear,
+                gear: this.sim.effGear,
+                speedKmh: this.sim.effSpeedKmh,
+                throttle: this.sim.effThrottle,
                 boost: this.sim.wg.boost,
                 crackle: this.sim.wg.isPopActive(),
                 bov: this.sim.wg.isBovActive(),
+                demoActive: this.sim.demoRemainingSec > 0,
               });
             }
             return true;
           }
         }
-        registerProcessor('n7-waveguide', N7WaveguideProcessor);
+        registerProcessor('n7-waveguide-v2', N7WaveguideProcessor);
       `;
       const blobUrl = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
       workletLoading = c.audioWorklet.addModule(blobUrl).then(() => {
@@ -1107,15 +1231,19 @@ window.N7Audio = (() => {
       fallbackSim.step(outL, outR);
       liveState.rpm = fallbackSim.rpm;
       liveState.virtualGear = fallbackSim.virtualGear;
+      liveState.gear = fallbackSim.effGear;
+      liveState.speedKmh = fallbackSim.effSpeedKmh;
+      liveState.throttle = fallbackSim.effThrottle;
       liveState.boost = fallbackSim.wg.boost;
       liveState.crackle = fallbackSim.wg.isPopActive();
       liveState.bov = fallbackSim.wg.isBovActive();
+      liveState.demoActive = fallbackSim.demoRemainingSec > 0;
       liveState.active = true;
     };
     return proc;
   }
 
-  function startEngine(presetIdx, withCrank = true) {
+  function startEngine(presetIdx, withCrank = true, onReady = null) {
     const c = ensureCtx();
     if (!c) return;
     currentPreset = ((presetIdx % SUPERCAR_PRESETS.length) + SUPERCAR_PRESETS.length) % SUPERCAR_PRESETS.length;
@@ -1132,6 +1260,7 @@ window.N7Audio = (() => {
     if (engineNode && engineNode.port) {
       engineNode.port.postMessage({ type: 'start', profile: profileId, mode: acousticMode, crank: withCrank });
       engineGain.gain.setTargetAtTime(0.85, c.currentTime, 0.03);
+      if (onReady) onReady();
       return;
     }
 
@@ -1139,14 +1268,19 @@ window.N7Audio = (() => {
       if (!engineActive) return;
       if (!engineNode) {
         if (ok) {
-          const node = new AudioWorkletNode(c, 'n7-waveguide', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+          const node = new AudioWorkletNode(c, 'n7-waveguide-v2', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
           node.port.onmessage = (e) => {
-            if (!e.data) return;
-            liveState.rpm = e.data.rpm;
-            liveState.virtualGear = e.data.virtualGear;
-            liveState.boost = e.data.boost;
-            liveState.crackle = e.data.crackle;
-            liveState.bov = e.data.bov;
+            const d = e.data;
+            if (!d) return;
+            liveState.rpm = d.rpm;
+            liveState.virtualGear = d.virtualGear;
+            liveState.gear = d.gear;
+            liveState.speedKmh = d.speedKmh;
+            liveState.throttle = d.throttle;
+            liveState.boost = d.boost;
+            liveState.crackle = d.crackle;
+            liveState.bov = d.bov;
+            liveState.demoActive = d.demoActive;
             liveState.active = engineActive;
           };
           node.connect(engineGain);
@@ -1164,35 +1298,55 @@ window.N7Audio = (() => {
         fallbackSim.setProfile(profileId, withCrank);
       }
       engineGain.gain.setTargetAtTime(0.85, c.currentTime, 0.03);
+      if (onReady) onReady();
     });
   }
 
   function stopEngine() {
     engineActive = false;
     liveState.active = false;
+    liveState.demoActive = false;
     if (engineGain && ctx) {
       try { engineGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04); } catch (_) {}
     }
     if (engineNode && engineNode.port) {
       try { engineNode.port.postMessage({ type: 'stop' }); } catch (_) {}
+    } else if (fallbackSim) {
+      fallbackSim.stopDemo();
     }
   }
 
-  function updateEngine(gear, speedKmh, throttle, cabinOn, avasOn, volumePct) {
+  function triggerDemo() {
+    if (!engineActive) {
+      startEngine(currentPreset, false, () => {
+        if (engineNode && engineNode.port) engineNode.port.postMessage({ type: 'demo' });
+        else if (fallbackSim) fallbackSim.triggerDemo();
+      });
+    } else if (engineNode && engineNode.port) {
+      engineNode.port.postMessage({ type: 'demo' });
+    } else if (fallbackSim) {
+      fallbackSim.triggerDemo();
+    }
+  }
+
+  function updateEngine(gear, speedKmh, throttle, throttleAvailable, cabinOn, avasOn, volumePct, modeOverride = null) {
     const anyOn = cabinOn || avasOn;
     if (!anyOn) {
       if (engineActive) stopEngine();
       return;
     }
     if (!engineActive) startEngine(currentPreset, true);
-    const mode = (cabinOn && !avasOn) ? 'street' : 'track';
-    const gain = Math.min(1.0, Math.max(0.18, (volumePct / 100) * (cabinOn && avasOn ? 1.05 : 0.88)));
+    const mode = modeOverride || acousticMode;
+    const gain = Math.min(1.15, Math.max(0.28, (volumePct / 100) * 1.05));
     if (engineNode && engineNode.port) {
       engineNode.port.postMessage({
         type: 'telemetry',
         gear,
         speedKmh,
         throttle,
+        throttleAvailable,
+        cabinOn,
+        avasOn,
         gain,
         mode,
       });
@@ -1200,6 +1354,9 @@ window.N7Audio = (() => {
       fallbackSim.gear = gear;
       fallbackSim.speedKmh = speedKmh;
       fallbackSim.rawThrottle = throttle;
+      fallbackSim.throttleAvailable = !!throttleAvailable;
+      fallbackSim.cabinOn = !!cabinOn;
+      fallbackSim.avasOn = !!avasOn;
       fallbackSim.gain = gain;
       fallbackSim.mode = mode;
     }
@@ -1216,6 +1373,14 @@ window.N7Audio = (() => {
       }
     }
     return SUPERCAR_PRESETS[currentPreset];
+  }
+
+  function setAcousticMode(mode) {
+    acousticMode = mode;
+  }
+
+  function getAcousticMode() {
+    return acousticMode;
   }
 
   function getEngineLiveState() {
@@ -1363,6 +1528,9 @@ window.N7Audio = (() => {
     updateEngine,
     stopEngine,
     setPreset,
+    setAcousticMode,
+    getAcousticMode,
+    triggerDemo,
     getEngineLiveState,
     playLockSound,
     playTurnClick,
